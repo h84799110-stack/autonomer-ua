@@ -1,4 +1,5 @@
-<!doctype html><html><head><script src="https://telegram.org/js/telegram-web-app.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="https://telegram.org/js/telegram-web-app.js"></script><style>html,body{margin:0;background:#12151a}body{font:14px system-ui,sans-serif}</style></head><body>
 <title>Автономер UA</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -225,11 +226,15 @@ input#crDigits{font:600 28px/1 var(--f-plate);letter-spacing:.14em;text-align:ce
 .plate[data-sp] .pl{background:var(--spbg)}
 .plate[data-sp] .txt{color:var(--spfg)}
 .spl{position:absolute;top:.9cqw;right:1.8cqw;z-index:2;font:700 3cqw/1 var(--f-plate);font-style:normal;letter-spacing:.14em;text-transform:uppercase;color:var(--spfg);opacity:.8}
+.wallets{display:grid;gap:4px;justify-items:end}
+.wallet.ox{font-size:15px;padding:4px 12px 3px;border-color:#2c5ea8;background:#14233d}
+.wallet.ox b{font:600 11px/1 var(--f-body);letter-spacing:.06em;text-transform:uppercase;color:#8fb8ff}
+.wallet.ox[hidden]{display:none}
 </style>
 
 <header class="top"><div class="wrap row">
   <div class="brand"><span>Автономер</span><i>UA</i><span class="lvl" id="lvl"></span></div>
-  <div class="wallet" aria-label="Гаманець"><b>₴</b><span id="coins">0</span></div>
+  <div class="wallets"><div class="wallet" aria-label="Локальний гаманець"><b>₴</b><span id="coins">0</span></div><div class="wallet ox" id="oxw" hidden aria-label="Онлайн-гаманець"><b>Онлайн</b><span id="oxcoins">0</span></div></div>
 </div></header>
 <main class="wrap" id="view"></main>
 <nav class="nav" aria-label="Розділи"><div id="nav"></div></nav>
@@ -909,291 +914,226 @@ function viewQuest(){
   }
   return head+xp+'<div><h2>Завдання на сьогодні</h2><p class="hint" style="margin-top:4px">Нові з\'являються щодня з опівночі за місцевим часом.</p></div><section class="panel">'+questRows(S.q,false)+'</section>';
 }
-/* ---------- shared db: rating + market ---------- */
-const cloud={st:'init',ro:false};
-let DBX=null,USERX=null,myId=null,board=[],market=[],profCache={},profKey='';
-const mkDone=new Set();let mkBusy=false;
-let rkCat='score',selP=null,bidIn={},mf={pid:'',kind:'fixed',price:'',hours:'6'};
-const CATS=[['score','Капітал',' ₴'],['coins','Гроші',' ₴'],['bv','Найцінніший номер',' ₴'],['n','Колекція',' шт.'],['gen','Згенеровано',''],['regs','Регіони','/27'],['fi','Дохід вітрини',' ₴/год'],['ach','Досягнення','/'+ACH.length],['lvl','Рівень','']];
-const statusMsg=()=>cloud.st==='off'?'Рейтинг і ринок доступні лише гравцям, які увійшли в Claude і мають доступ «Учасник» до цієї сторінки. Решта гри працює без входу.'
-  :cloud.st==='init'?'Завантажую…':cloud.st==='err'?'Не вдалося зв\'язатися зі спільною базою. Спробуй пізніше.':'';
-
-function viewRank(){
-  const my=score();
-  let rank='';
-  if(cloud.st==='ok'&&myId){const sorted=board.slice().sort((a,b)=>(b[rkCat]||0)-(a[rkCat]||0)),i=sorted.findIndex(r=>r.id===myId);if(i>=0)rank=' · місце '+(i+1)+' з '+board.length}
-  let status=statusMsg();
-  if(!status){
-    if(cloud.ro)status='Твій результат не потрапить у список: для запису потрібен доступ «Учасник» до цієї сторінки.';
-    else if(!board.length)status='Поки що в списку нікого. Твій результат з\'явиться за кілька секунд після першої дії в грі.';
-  }
-  const chips='<div class="fchips">'+CATS.map(c=>'<button class="f" type="button" data-act="cat" data-k="'+c[0]+'" aria-pressed="'+(rkCat===c[0])+'">'+c[1]+'</button>').join('')+'</div>';
-  return '<div><h2>Рейтинг</h2><p class="hint" style="margin-top:4px">Обери категорію. Торкнись гравця, щоб побачити його статистику.</p></div>'
-  +chips
-  +'<section class="panel"><div class="me"><span class="h" style="margin:0">Твій капітал'+rank+'</span><b>'+fmt(my)+' ₴</b></div></section>'
-  +(status?'<p class="note">'+status+'</p>':'')
-  +'<section class="panel" id="rankPanel" '+(board.length?'':'hidden')+'><div id="rankList">'+rankRows()+'</div></section>'
-  +'<p class="note">Капітал дорівнює грошам плюс вартості номерів і рамок. У списку гравці, яким відкрито доступ до цієї сторінки з правом «Учасник». Імена беруться з їхніх облікових записів.</p>';
+/* ---------- ОНЛАЙН-ЕКОНОМІКА (Telegram Mini App + Cloudflare Worker/D1) ----------
+   Усе, що пов'язано з онлайн-монетами, номерами, ринком і рейтингом, іде через сервер.
+   Локальні S.coins, гараж, прокачка і збереження сюди не потрапляють і не змінюються. */
+const OX_API=String(window.OX_API||'https://broad-surf-9fc4autonomer-ua-api.h84799110.workers.dev').replace(/\/$/,'');
+const TGW=window.Telegram&&window.Telegram.WebApp;
+try{if(TGW){TGW.ready();TGW.expand&&TGW.expand()}}catch(e){}
+const oxInit=()=>(TGW&&TGW.initData)||window.OX_INIT||'';
+S.ox=Object.assign({seen:0},S.ox);
+const ox={st:oxInit()?'init':'off',me:null,cfg:{mint_cost:100,fee_pct:5,max_open:10,max_plates:100},listings:[],plates:[],inbox:{items:[],unclaimed:0,unclaimed_count:0},
+  board:null,cat:'balance',prof:{},skew:0,pend:{}};
+let selP=null,bidIn={},mf={pid:'',kind:'fixed',price:'',hours:'6'},mkF='all';
+const CATS=[['balance','Баланс','₴'],['capital','Капітал','₴'],['deals','Угод','' ],['volume','Обіг','₴'],['best','Найцінніший','₴'],['plates','Номерів',''],['wins','Аукціонів виграно','']];
+const OXERR={
+  unauthorized:'Не вдалося підтвердити Telegram-акаунт. Відкрий гру через бота.',insufficient_funds:'Недостатньо онлайн-монет.',
+  listing_closed:'Лот вже закрито: його купили, зняли або аукціон завершився.',outbid:'Ставку вже перебито. Онови ціну й спробуй ще раз.',
+  bid_too_low:'Ставка занадто низька.',own_listing:'Не можна купувати або робити ставки на власний лот.',too_many_listings:'Забагато активних лотів.',
+  garage_full:'Онлайн-гараж повний.',already_listed:'Цей номер уже виставлено.',has_bids:'Є ставки, лот зняти не можна.',not_found:'Не знайдено.',
+  bad_request:'Некоректні дані.',not_fixed:'Це аукціон: зроби ставку.',not_auction:'Це лот із фіксованою ціною.',try_again:'Сервер зайнятий, спробуй ще раз.',server_error:'Помилка сервера.'
+};
+const oxMsg=e=>(e&&e.code&&OXERR[e.code])||'Немає зв\'язку із сервером. Перевір інтернет і баланс.';
+async function oxCall(method,path,body){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+  let r;
+  try{
+    r=await fetch(OX_API+'/api/ox/'+path,{method,signal:ctl.signal,headers:{'Authorization':'tma '+oxInit(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  }catch(e){clearTimeout(tm);const x=new Error('net');x.code='net';throw x}
+  clearTimeout(tm);
+  let j=null;try{j=await r.json()}catch(e){}
+  if(!r.ok||!j||!j.ok){const x=new Error((j&&j.error)||'http_'+r.status);x.code=(j&&j.error)||'server_error';x.data=j||{};throw x}
+  return j;
 }
-function wlOf(a){
-  if(!Array.isArray(a))return [];
-  return a.slice(0,3).map(w=>{
-    const sp=safePlate(w);if(!sp)return null;
-    return {c:sp.c,d:sp.d,s:sp.s,t:sp.t,sp:sp.sp,f:Math.max(0,Math.min(4,Math.floor(+(w&&w.f))||0))};
-  }).filter(Boolean);
-}
-function statsHTML(r){
-  const kv=[['Капітал',fmt(r.score)+' ₴'],['Гроші',fmt(r.coins)+' ₴'],['Рівень',fmt(r.lvl||1)],['Номерів у гаражі',fmt(r.n)],['Згенеровано',fmt(r.gen)],['Продано',fmt(r.sold)],['Регіонів',r.regs+'/27'],['Досягнень',r.ach+'/'+ACH.length],['Свої номери',fmt(r.cu)],['Дохід вітрини',fmt(r.fi)+' ₴/год'],['Продано на ринку',fmt(r.ms)]];
-  const wall=r.wl&&r.wl.length?'<div><p class="h">Вітрина</p><div class="wall">'+r.wl.map(w=>plateHTML(w.c,w.d,w.s,w.t,'',w.f,w.sp)).join('')+'</div></div>':'';
-  return '<div class="pstat"><div class="kvs">'+kv.map(x=>'<div><span>'+x[0]+'</span><b>'+x[1]+'</b></div>').join('')+'</div>'+wall
-    +(r.bp?'<div><p class="h">Найцінніший номер</p>'+plateHTML(r.bp.c,r.bp.d,r.bp.s,r.bp.t,'',r.bp.f,r.bp.sp)+'<p class="val" style="text-align:center;margin-top:8px">Ринкова ціна <b>'+fmt(r.bv)+' ₴</b></p></div>':'')+'</div>';
-}
-function rankRows(){
-  const cat=CATS.find(c=>c[0]===rkCat);
-  return board.slice().sort((a,b)=>(b[rkCat]||0)-(a[rkCat]||0)).map((r,i)=>{
-    const pf=profCache[r.id],name=(pf&&pf.name)||'Гравець',mine=r.id===myId;
-    const av=pf&&pf.avatarUrl?'<img alt="" src="'+esc(pf.avatarUrl)+'">':'<span class="av"></span>';
-    const best=(typeof r.best==='number'&&r.best>=0)?chipHTML(Math.min(5,r.best)):'';
-    return '<div class="rkw'+(mine?' mine':'')+'"><button class="rk" type="button" data-act="pl" data-id="'+esc(r.id)+'"><span class="n">'+(i+1)+'</span>'+av+'<span class="who"><b>'+esc(name)+(mine?' (ти)':'')+'</b><span>'+fmt(r.n)+' номерів</span></span><span style="display:grid;gap:4px;justify-items:end"><span class="sc">'+fmt(r[rkCat]||0)+cat[2]+'</span>'+(rkCat==='score'||rkCat==='bv'?best:'')+'</span></button>'
-      +(selP===r.id?statsHTML(r):'')+'</div>';
-  }).join('');
-}
-function paintRank(){
-  const el=$('#rankList');if(!el)return;
-  el.innerHTML=rankRows();const pn=$('#rankPanel');if(pn)pn.hidden=!board.length;
-}
+const oxOk=()=>ox.st==='ok';
+const oxStatus=()=>ox.st==='off'?'Онлайн-ринок і рейтинг працюють у Telegram Mini App. Відкрий гру через бота в Telegram. Решта гри працює без входу.'
+  :ox.st==='init'?'Завантажую…':ox.st==='err'?'Не вдалося зв\'язатися із сервером. Спробуй пізніше.':'';
 const editing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))};
 function softRender(){if(!editing())render()}
+function schedulePush(){}  // локальні дані на сервер не надсилаються
 
-/* --- market view --- */
-const mine=()=>market.filter(l=>l.seller===myId&&l.status==='open');
-const minBid=l=>l.bid>0?l.bid+Math.max(1,Math.ceil(l.bid*0.05)):l.price;
-function leftTxt(ms){
-  if(ms<=0)return 'завершено';
-  const m=Math.ceil(ms/60000);
-  return m>=60?Math.floor(m/60)+' г '+(m%60)+' хв':m+' хв';
+function oxPlate(o){
+  if(!o||!/^[A-Z]{2}$/.test(o.c)||!/^\d{4}$/.test(o.d)||!/^[A-Z]{2}$/.test(o.s))return null;
+  const t=Math.max(0,Math.min(5,o.t|0)),r=REGIONS[o.r]?o.r|0:0;
+  return {id:String(o.id||''),c:o.c,d:o.d,s:o.s,t,r,sp:(typeof o.sp==='string'&&SP[o.sp])?o.sp:null,tg:Array.isArray(o.tg)?o.tg.map(String).slice(0,6):[],v:num(o.v),state:o.state}
 }
+const nowS=()=>Date.now()+ox.skew;
+function setMe(m){if(!m)return;ox.me=m;paintWallet()}
+function paintWallet(){
+  const w=$('#oxw');if(!w)return;
+  w.hidden=!(oxOk()&&ox.me);
+  const el=$('#oxcoins');if(el&&ox.me)el.textContent=fmt(ox.me.balance);
+}
+
+/* --- завантаження --- */
+async function loadMe(){const j=await oxCall('GET','me');ox.cfg=Object.assign(ox.cfg,j.cfg);setMe(j.me);ox.st='ok'}
+async function loadInbox(){
+  const j=await oxCall('GET','inbox');ox.inbox=j;
+  const fresh=j.items.filter(i=>i.id>S.ox.seen&&(i.kind==='sale'||i.kind==='auction_won')).sort((a,b)=>a.id-b.id);
+  let changed=false;
+  fresh.forEach(i=>{
+    changed=true;qAdd('mkt',1);
+    if(i.kind==='sale'){S.mk.sold++;toast('Номер продано · +'+fmt(i.amount)+' ₴ онлайн (після комісії)',true)}
+    else{S.mk.bought++;toast('Виграно аукціон · '+(i.plate?i.plate.c+' '+i.plate.d+' '+i.plate.s:''),true)}
+  });
+  const mx=j.items.reduce((m,i)=>Math.max(m,i.id),S.ox.seen);
+  if(mx!==S.ox.seen||changed){S.ox.seen=mx;check();save()}
+}
+async function loadListings(){const j=await oxCall('GET','listings');ox.skew=j.now-Date.now();ox.listings=j.listings.map(l=>Object.assign({},l,{plate:oxPlate(l.plate)})).filter(l=>l.plate)}
+async function loadPlates(){const j=await oxCall('GET','plates');ox.plates=j.plates.map(p=>Object.assign(oxPlate(p)||{},{listing:p.listing})).filter(p=>p.c)}
+async function loadBoard(){const j=await oxCall('GET','leaderboard?cat='+encodeURIComponent(ox.cat));ox.board=j}
+async function oxRefresh(){
+  if(ox.st==='off')return;
+  try{
+    await loadMe();
+    const jobs=[loadInbox()];
+    if(tab==='market'){jobs.push(sub.market==='mine'?loadPlates():loadListings());if(sub.market==='mine')jobs.push(loadListings())}
+    if(tab==='rank')jobs.push(loadBoard());
+    await Promise.all(jobs);
+    ox.st='ok';
+  }catch(e){if(e.code==='unauthorized')ox.st='off';else if(ox.st!=='ok')ox.st='err'}
+  paintWallet();
+  if(tab==='market'||tab==='rank')softRender();else renderNav();
+}
+
+/* --- рейтинг (тільки дані сервера) --- */
+function viewRank(){
+  const st=oxStatus(),cat=CATS.find(c=>c[0]===ox.cat);
+  const chips='<div class="fchips">'+CATS.map(c=>'<button class="f" type="button" data-act="cat" data-k="'+c[0]+'" aria-pressed="'+(ox.cat===c[0])+'">'+c[1]+'</button>').join('')+'</div>';
+  let me='';
+  if(oxOk()&&ox.board&&ox.board.cat===ox.cat)me='<section class="panel"><div class="me"><span class="h" style="margin:0">Ти · місце '+ox.board.me.rank+'</span><b>'+fmt(ox.board.me.value)+cat[2]+'</b></div></section>';
+  else if(oxOk()&&ox.me)me='<section class="panel"><div class="me"><span class="h" style="margin:0">Онлайн-баланс</span><b>'+fmt(ox.me.balance)+' ₴</b></div></section>';
+  return '<div><h2>Рейтинг</h2><p class="hint" style="margin-top:4px">Тільки підтверджена сервером онлайн-статистика. Локальні монети й гараж у рейтингу не враховуються. Торкнись гравця, щоб побачити профіль.</p></div>'
+    +chips+me+(st?'<p class="note">'+st+'</p>':'')
+    +'<section class="panel" id="rankPanel" '+((ox.board&&ox.board.rows.length)?'':'hidden')+'><div id="rankList">'+rankRows()+'</div></section>'
+    +'<p class="note">Капітал = онлайн-баланс + ставки в аукціонах + вхідні + вартість онлайн-номерів.</p>';
+}
+function statsHTML(p,top){
+  const kv=[['Баланс',fmt(p.balance)+' ₴'],['Капітал',fmt(p.capital)+' ₴'],['Онлайн-номерів',fmt(p.plates)],['Куплено',fmt(p.buys)],['Продано',fmt(p.sells)],['Обіг',fmt(p.volume)+' ₴'],['Виграно аукціонів',fmt(p.wins)],['Створено номерів',fmt(p.mints)]];
+  const pl=(top||[]).map(oxPlate).filter(Boolean);
+  return '<div class="pstat"><div class="kvs">'+kv.map(x=>'<div><span>'+x[0]+'</span><b>'+x[1]+'</b></div>').join('')+'</div>'
+    +(pl.length?'<div><p class="h">Найцінніші номери</p><div class="wall">'+pl.map(p=>platePH(p)).join('')+'</div></div>':'')+'</div>';
+}
+function rankRows(){
+  if(!ox.board)return '';
+  const cat=CATS.find(c=>c[0]===ox.board.cat)||CATS[0],mid=ox.me&&ox.me.id;
+  return ox.board.rows.map(r=>{
+    const mine=r.id===mid,pf=ox.prof[r.id];
+    return '<div class="rkw'+(mine?' mine':'')+'"><button class="rk" type="button" data-act="pl" data-id="'+r.id+'"><span class="n">'+r.rank+'</span><span class="av"></span><span class="who"><b>'+esc(r.name)+(mine?' (ти)':'')+'</b><span>'+fmt(r.plates)+' номерів · '+fmt(r.deals)+' угод</span></span><span class="sc">'+fmt(r[ox.board.cat])+(cat[2]?' '+cat[2]:'')+'</span></button>'
+      +(String(selP)===String(r.id)?(pf?statsHTML(pf.player,pf.top):'<p class="note">Завантажую…</p>'):'')+'</div>';
+  }).join('');
+}
+function paintRank(){const el=$('#rankList');if(!el)return;el.innerHTML=rankRows();const pn=$('#rankPanel');if(pn)pn.hidden=!(ox.board&&ox.board.rows.length)}
+async function openPlayer(id){
+  selP=(String(selP)===String(id))?null:id;paintRank();
+  if(selP==null||ox.prof[id])return;
+  try{ox.prof[id]=await oxCall('GET','player?id='+id);paintRank()}catch(e){toast(oxMsg(e))}
+}
+
+/* --- ринок --- */
+const leftTxt=ms=>{if(ms<=0)return 'завершено';const m=Math.ceil(ms/60000);return m>=60?Math.floor(m/60)+' г '+(m%60)+' хв':m+' хв'};
+const busyKey=k=>!!ox.pend[k];
 function lotHTML(l,isMine){
-  const p=l.plate,pf=profCache[l.seller],who=(pf&&pf.name)||'Гравець',auc=l.kind==='auction';
-  const left=auc?l.ends-Date.now():0;
+  const p=l.plate,auc=l.kind==='auction',left=auc?l.ends-nowS():0,bal=ox.me?ox.me.balance:0;
   let info,act='';
   if(auc){
     info='<span class="reg">Аукціон · '+(l.bid>0?'ставка '+fmt(l.bid)+' ₴ ('+l.bids+')':'старт '+fmt(l.price)+' ₴')+' · '+(left>0?'ще '+leftTxt(left):'завершується')+'</span>';
-    if(isMine){act=l.bidder?'<button class="btn sm" type="button" disabled>Є ставки</button>':'<button class="btn sm" type="button" data-act="cancel" data-id="'+l.id+'">Зняти з аукціону</button>'}
+    if(isMine)act=l.bids>0?'<button class="btn sm" type="button" disabled>Є ставки</button>':'<button class="btn sm" type="button" data-act="cancel" data-id="'+l.id+'">Зняти з аукціону</button>';
     else if(left>0){
-      const mb=minBid(l),val=bidIn[l.id]!=null?bidIn[l.id]:mb;
-      act='<div class="mini"><input id="bid_'+l.id+'" inputmode="numeric" value="'+esc(val)+'" aria-label="Ставка"><button class="btn sm" type="button" data-act="bid" data-id="'+l.id+'">Ставка</button></div><span class="note">Мінімум '+fmt(mb)+' ₴'+(l.bidder===myId?' · зараз веде твоя ставка':'')+'</span>';
+      const mb=l.min_bid,val=bidIn[l.id]!=null?bidIn[l.id]:mb;
+      act='<div class="mini"><input id="bid_'+l.id+'" inputmode="numeric" value="'+esc(val)+'" aria-label="Ставка"><button class="btn sm" type="button" data-act="bid" data-id="'+l.id+'"'+(busyKey('b'+l.id)?' disabled':'')+'>Ставка</button></div><span class="note">'+(l.leading?'<b>Твоя ставка лідирує.</b> ':'')+'Мінімум '+fmt(mb)+' ₴. Ставка резервується, при програші повернеться у «Вхідні».</span>';
     }
   }else{
     info='<span class="reg">Ціна <b style="color:var(--yellow);font-family:var(--f-plate);font-size:20px">'+fmt(l.price)+' ₴</b></span>';
     act=isMine?'<button class="btn sm" type="button" data-act="cancel" data-id="'+l.id+'">Зняти з продажу</button>'
-      :'<button class="btn sm pri" type="button" style="font-size:15px;min-height:44px" data-act="buylot" data-id="'+l.id+'"'+((S.coins<l.price||S.garage.length>=cap())?' disabled':'')+'>Купити за '+fmt(l.price)+' ₴</button>';
+      :'<button class="btn sm pri" type="button" style="font-size:15px;min-height:44px" data-act="buylot" data-id="'+l.id+'"'+((bal<l.price||busyKey('b'+l.id))?' disabled':'')+'>Купити за '+fmt(l.price)+' ₴</button>';
   }
-  return '<article class="gcard">'+platePH(p)+'<div class="gfoot"><div class="m"><div class="chips" style="justify-content:flex-start">'+chipHTML(p.t)+'<span class="reg">'+REGIONS[p.r].n+(p.own?' · авторський':'')+'</span></div>'+tagsHTML(p.tg)+info+'<span class="reg">Продавець: '+esc(isMine?'ти':who)+' · оцінка '+fmt(p.v)+' ₴</span></div></div>'+act+'</article>';
+  return '<article class="gcard">'+platePH(p)+'<div class="gfoot"><div class="m"><div class="chips" style="justify-content:flex-start">'+chipHTML(p.t)+'<span class="reg">'+REGIONS[p.r].n+'</span></div>'+tagsHTML(p.tg)+info
+    +'<span class="note">Оцінка: '+fmt(p.v)+' ₴'+(isMine?'':' · продавець: '+esc(l.seller))+'</span></div><div class="acts">'+act+'</div></div></article>';
+}
+const inboxLabel={sale:'Номер продано',auction_won:'Виграно аукціон',bid_refund:'Ставку перебито: повернення',plate_returned:'Аукціон без ставок: номер повернуто'};
+function inboxHTML(){
+  const it=ox.inbox.items;
+  const head='<section class="panel"><div class="me"><span class="h" style="margin:0">До отримання</span><b>'+fmt(ox.inbox.unclaimed)+' ₴</b></div>'
+    +'<button class="btn pri" type="button" data-act="claimall"'+((ox.inbox.unclaimed_count<1||busyKey('claim'))?' disabled':'')+'>Забрати все</button></section>';
+  if(!it.length)return head+'<div class="empty">Тут з\'являться повернення ставок і повідомлення про угоди.</div>';
+  return head+'<div class="glist">'+it.map(i=>'<article class="gcard"><div class="gfoot"><div class="m"><b>'+(inboxLabel[i.kind]||esc(i.kind))+'</b>'
+    +(i.plate?'<span class="note">'+i.plate.c+' '+i.plate.d+' '+i.plate.s+'</span>':'')
+    +'<span class="note">'+new Date(i.ts).toLocaleString('uk-UA')+'</span></div><div class="acts">'
+    +(i.amount?'<span class="val"><b>'+(i.kind==='auction_won'?'−':'+')+fmt(i.amount)+' ₴</b></span>':'')
+    +(i.claimable&&!i.claimed?'<button class="btn sm" type="button" data-act="claimone" data-id="'+i.id+'"'+(busyKey('claim')?' disabled':'')+'>Забрати</button>':(i.claimable?'<span class="note">Отримано</span>':''))
+    +'</div></div></article>').join('')+'</div>';
 }
 function viewMarket(){
-  const head=segHTML('market',[['browse','Лоти'],['mine','Мої лоти і продаж']],sub.market);
-  const st=statusMsg();
+  const n=ox.inbox.unclaimed_count;
+  const head=segHTML('market',[['browse','Лоти'],['mine','Мої номери'],['inbox','Вхідні'+(n?' ('+n+')':'')]],sub.market);
+  const bar=(oxOk()&&ox.me)?'<section class="panel"><div class="me"><span class="h" style="margin:0">Онлайн-баланс</span><b>'+fmt(ox.me.balance)+' ₴</b></div><p class="note" style="margin-top:6px">Окремий від локальних монет. У ставках зарезервовано: '+fmt(ox.me.reserved)+' ₴.</p></section>':'';
+  const st=oxStatus();
   if(st)return head+'<p class="note">'+st+'</p>';
-  if(cloud.ro)return head+'<p class="alert">Для ринку потрібен доступ «Учасник» до цієї сторінки. Попроси власника змінити рівень доступу в меню «Поділитися».</p>';
+  if(sub.market==='inbox')return head+bar+inboxHTML();
   if(sub.market==='mine'){
-    const my=mine();
-    const options='<option value="">Обери номер</option>'+S.garage.filter(p=>!p.off).map(p=>'<option value="'+p.id+'"'+(String(p.id)===String(mf.pid)?' selected':'')+'>'+p.c+' '+p.d+' '+p.s+' · '+TIERS[p.t].n+'</option>').join('');
-    const sel=S.garage.find(p=>String(p.id)===String(mf.pid));
+    const free=ox.plates.filter(p=>p.state==='owned');
+    const options='<option value="">Обери номер</option>'+free.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===mf.pid?' selected':'')+'>'+p.c+' '+p.d+' '+p.s+' · '+TIERS[p.t].n+'</option>').join('');
+    const sel=ox.plates.find(p=>p.id===mf.pid);
+    const mint='<section class="panel" style="display:grid;gap:10px"><p class="h" style="margin:0">Отримати онлайн-номер</p><p class="note">Номер створює сервер: рідкість і ціна випадкові й підтверджені. Вартість: <b>'+fmt(ox.cfg.mint_cost)+' ₴</b> онлайн. Ліміт '+ox.cfg.max_plates+' номерів.</p>'
+      +'<button class="btn pri" type="button" data-act="mint"'+((busyKey('mint')||ox.me.balance<ox.cfg.mint_cost)?' disabled':'')+'>Створити номер за '+fmt(ox.cfg.mint_cost)+' ₴</button></section>';
     const form='<section class="panel" style="display:grid;gap:12px"><p class="h" style="margin:0">Виставити номер</p><div class="form">'
-      +'<div class="field full"><label for="mfPlate">Номер із гаража</label><select id="mfPlate">'+options+'</select></div>'
+      +'<div class="field full"><label for="mfPlate">Онлайн-номер</label><select id="mfPlate">'+options+'</select></div>'
       +'<div class="field"><label for="mfKind">Тип</label><select id="mfKind"><option value="fixed"'+(mf.kind==='fixed'?' selected':'')+'>Фіксована ціна</option><option value="auction"'+(mf.kind==='auction'?' selected':'')+'>Аукціон</option></select></div>'
       +'<div class="field"><label for="mfPrice">'+(mf.kind==='auction'?'Стартова ціна, ₴':'Ціна, ₴')+'</label><input id="mfPrice" inputmode="numeric" value="'+esc(mf.price)+'" placeholder="'+(sel?sel.v:'')+'"></div>'
       +(mf.kind==='auction'?'<div class="field full"><label for="mfHours">Тривалість</label><select id="mfHours">'+[1,6,24].map(h=>'<option value="'+h+'"'+(String(mf.hours)===String(h)?' selected':'')+'>'+h+' год</option>').join('')+'</select></div>':'')
-      +'</div><p class="note">'+(sel?'Ринкова оцінка цього номера: '+fmt(sel.v)+' ₴. ':'')+'Комісія ринку 5% від ціни продажу. Рамка з номера повернеться у твій запас. Не більше 6 активних лотів.</p>'
-      +'<button class="btn pri" type="button" data-act="list">Виставити лот</button></section>';
-    const lots=my.length?'<div class="glist">'+my.map(l=>lotHTML(l,true)).join('')+'</div>':'<div class="empty">Активних лотів немає.</div>';
-    return head+form+'<div><h2>Мої лоти</h2></div>'+lots;
+      +'</div><p class="note">'+(sel?'Оцінка номера: '+fmt(sel.v)+' ₴. ':'')+'Комісія ринку '+ox.cfg.fee_pct+'% з ціни продажу. Локальні номери з гаража на онлайн-ринок виставити не можна.</p>'
+      +'<button class="btn pri" type="button" data-act="list"'+(busyKey('list')?' disabled':'')+'>Виставити лот</button></section>';
+    const lots=ox.listings.filter(l=>l.mine);
+    const lotsHtml=lots.length?'<div class="glist">'+lots.map(l=>lotHTML(l,true)).join('')+'</div>':'<div class="empty">Активних лотів немає.</div>';
+    const all=ox.plates.length?'<div class="glist">'+ox.plates.map(p=>'<article class="gcard">'+platePH(p)+'<div class="gfoot"><div class="m"><div class="chips" style="justify-content:flex-start">'+chipHTML(p.t)+'<span class="reg">'+REGIONS[p.r].n+'</span></div>'+tagsHTML(p.tg)+'<span class="note">Оцінка: <b>'+fmt(p.v)+' ₴</b>'+(p.state==='listed'?' · на ринку':'')+'</span></div></div></article>').join('')+'</div>':'<div class="empty">Онлайн-номерів ще немає. Створи перший за '+fmt(ox.cfg.mint_cost)+' ₴.</div>';
+    return head+bar+mint+form+'<div><h2>Мої лоти</h2></div>'+lotsHtml+'<div><h2>Мої онлайн-номери ('+ox.plates.length+')</h2></div>'+all;
   }
-  const f=mkF;
-  const chips='<div class="fchips">'+[['all','Усі'],['fixed','Фіксована ціна'],['auction','Аукціони']].map(x=>'<button class="f" type="button" data-act="mkf" data-k="'+x[0]+'" aria-pressed="'+(f===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
-  let list=market.filter(l=>l.status==='open'&&l.seller!==myId&&(f==='all'||l.kind===f)&&(l.kind==='fixed'||l.ends>Date.now()));
-  list.sort((a,b)=>a.kind==='auction'&&b.kind==='auction'?a.ends-b.ends:b.created-a.created);
-  return head+'<div><h2>Ринок номерів</h2><p class="hint" style="margin-top:4px">Купуй номери інших гравців або бери участь в аукціонах. Ставки не заморожують гроші: переможець платить у момент розрахунку.</p></div>'+chips
-    +(list.length?'<div class="glist">'+list.map(l=>lotHTML(l,false)).join('')+'</div>':'<div class="empty">Лотів поки немає. Вистав свій номер у розділі «Мої лоти і продаж».</div>');
+  const chips='<div class="fchips">'+[['all','Усі'],['fixed','Фіксована ціна'],['auction','Аукціони']].map(x=>'<button class="f" type="button" data-act="mkf" data-k="'+x[0]+'" aria-pressed="'+(mkF===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
+  const list=ox.listings.filter(l=>!l.mine&&(mkF==='all'||l.kind===mkF)&&(l.kind==='fixed'||l.ends>nowS()));
+  list.sort((a,b)=>a.kind==='auction'&&b.kind==='auction'?a.ends-b.ends:0);
+  return head+bar+'<div><h2>Онлайн-ринок</h2><p class="hint" style="margin-top:4px">Номери інших гравців за онлайн-монети. Ставки резервують гроші; якщо ставку перебито, гроші повертаються у «Вхідні».</p></div>'+chips
+    +(list.length?'<div class="glist">'+list.map(l=>lotHTML(l,false)).join('')+'</div>':'<div class="empty">Лотів поки немає. Створи онлайн-номер і вистав його у розділі «Мої номери».</div>');
 }
-let mkF='all';
 
-/* --- db wiring --- */
-function loadProfiles(){
-  if(!USERX)return;
-  const ids=[];board.forEach(b=>ids.push(b.id));market.forEach(l=>{ids.push(l.seller);if(l.bidder)ids.push(l.bidder)});
-  const u=Array.from(new Set(ids)),key=u.join(',');
-  if(!u.length||key===profKey)return;
-  profKey=key;
-  USERX.profiles(u).then(ps=>{profCache=ps;paintRank();if(tab==='market')softRender()});
+/* --- дії (кожна блокується, поки йде запит) --- */
+async function oxAct(key,fn){
+  if(ox.pend[key]||!oxOk())return;
+  ox.pend[key]=1;softRender();
+  try{await fn()}
+  catch(e){toast(oxMsg(e));if(e.code==='net')toast('Результат невідомий: оновлюю дані.')}
+  finally{delete ox.pend[key];await oxRefresh()}
 }
-function normLot(id,x){
-  if(!x)return null;
-  const plate=safePlate(x.plate);if(!plate)return null;
-  return {id,seller:String(x.seller||''),kind:x.kind==='auction'?'auction':'fixed',plate,price:num(x.price),bid:num(x.bid),bidder:x.bidder?String(x.bidder):null,bids:num(x.bids),ends:num(x.ends),status:String(x.status||''),fin:num(x.fin),created:num(x.created)};
-}
+const oxMint=()=>oxAct('mint',async()=>{const j=await oxCall('POST','mint');toast('Новий номер: '+j.plate.c+' '+j.plate.d+' '+j.plate.s+' · оцінка '+fmt(j.plate.v)+' ₴',true)});
+const oxList=()=>oxAct('list',async()=>{
+  const price=parseInt(mf.price,10);
+  if(!mf.pid){toast('Обери онлайн-номер.');return}
+  if(!(price>=1)){toast('Вкажи ціну.');return}
+  await oxCall('POST','list',{plate_id:mf.pid,kind:mf.kind,price,hours:mf.kind==='auction'?parseInt(mf.hours,10):undefined});
+  mf.pid='';mf.price='';toast('Лот виставлено.',true);
+});
+const oxCancel=id=>oxAct('c'+id,async()=>{await oxCall('POST','cancel',{listing_id:id});toast('Лот знято, номер повернуто.')});
+const oxBuy=id=>oxAct('b'+id,async()=>{
+  const j=await oxCall('POST','buy',{listing_id:id});
+  S.mk.bought++;qAdd('mkt',1);check();save();
+  toast('Куплено: '+j.plate.c+' '+j.plate.d+' '+j.plate.s+' за '+fmt(j.paid)+' ₴',true);
+});
+const oxBid=id=>oxAct('b'+id,async()=>{
+  const amount=parseInt(bidIn[id]!=null?bidIn[id]:($('#bid_'+id)||{}).value,10);
+  if(!(amount>=1)){toast('Вкажи ставку.');return}
+  const j=await oxCall('POST','bid',{listing_id:id,amount});delete bidIn[id];toast('Ставка '+fmt(j.bid)+' ₴ прийнята.',true);
+});
+const oxClaim=id=>oxAct('claim',async()=>{
+  const j=await oxCall('POST','claim',id?{id}:{});
+  toast(j.claimed?'Отримано '+fmt(j.claimed)+' ₴ онлайн.':'Нічого забирати.',!!j.claimed);
+});
+
 function initCloud(){
-  if(!window.claude||!claude.use){cloud.st='off';return}
-  Promise.all([claude.use('user'),claude.use('db')]).then(async r=>{
-    USERX=r[0];DBX=r[1];
-    if(!DBX){cloud.st='off';if(tab==='rank'||tab==='market')render();return}
-    if(USERX){myId=await USERX.id();const w=await USERX.can('data.write');cloud.ro=(w===false)}
-    cloud.st='ok';
-    const timer=setTimeout(()=>{if(cloud.st==='init'){cloud.st='err';if(tab==='rank'||tab==='market')render()}},10000);
-    DBX.collection('board').limit(300).onSnapshot(snap=>{
-      clearTimeout(timer);
-      board=snap.docs.map(d=>{
-        const x=d.data()||{},bp0=x.bp&&safePlate(x.bp);
-        return {id:d.id,score:num(x.score),coins:num(x.coins),n:num(x.n),gen:num(x.gen),sold:num(x.sold),ach:num(x.ach),regs:num(x.regs),best:typeof x.best==='number'?Math.max(-1,Math.min(5,Math.floor(x.best))):-1,bv:num(x.bv),fi:num(x.fi),cu:num(x.cu),ms:num(x.ms),lvl:num(x.lvl),wl:wlOf(x.wl),
-          bp:bp0?{c:bp0.c,d:bp0.d,s:bp0.s,t:bp0.t,sp:bp0.sp,f:Math.max(-1,Math.min(4,Math.floor(+x.bp.f)||-1))}:null};
-      });
-      cloud.st='ok';loadProfiles();
-      if(tab==='rank')softRender();
-    },()=>{clearTimeout(timer);cloud.st='err';if(tab==='rank'||tab==='market')render()});
-    DBX.collection('market').limit(300).onSnapshot(snap=>{
-      market=snap.docs.map(d=>normLot(d.id,d.data())).filter(Boolean);
-      loadProfiles();mkProcess();
-      if(tab==='market')softRender();
-    },()=>{});
-    doPush();
-    if(tab==='rank'||tab==='market')render();
-  }).catch(()=>{cloud.st='off'});
+  if(ox.st==='off'){paintWallet();return}
+  oxRefresh();
 }
-let pushT=null,pushing=false,lastKey='';
-function myStats(){
-  let bv=0,bp=null;
-  S.garage.forEach(p=>{if(p.v>bv){bv=p.v;bp={c:p.c,d:p.d,s:p.s,t:p.t,f:frameOf(p),sp:p.sp||null}}});
-  const wl=S.slots.map(s=>{
-    const p=s.pid&&s.f>=0?S.garage.find(x=>x.id===s.pid):null;
-    return p?{c:p.c,d:p.d,s:p.s,f:s.f,own:p.own?1:0,sp:p.sp||null}:null;
-  }).filter(Boolean);
-  return {score:score(),coins:S.coins,n:S.garage.length,gen:S.gen,sold:S.sold,ach:Object.keys(S.ach).length,regs:S.regs.length,best:S.best,bv,bp,fi:Math.round(rate()),cu:S.custom,ms:S.mk.sold,lvl:lvl(),wl};
-}
-function schedulePush(){
-  if(!DBX||!myId||cloud.ro)return;
-  clearTimeout(pushT);pushT=setTimeout(doPush,4000);
-}
-async function doPush(){
-  if(!DBX||!myId||cloud.ro)return;
-  if(pushing){schedulePush();return}
-  const st=myStats(),key=JSON.stringify(st);
-  if(key===lastKey)return;
-  pushing=true;
-  try{st.t=Date.now();await DBX.doc('board/'+myId).set(st);lastKey=key}
-  catch(e){if(e&&e.code==='invalid_argument'){cloud.ro=true;if(tab==='rank'||tab==='market')render()}}
-  finally{pushing=false}
-}
-
-/* --- market actions --- */
-const DAY=24*3600e3;
-async function withLease(id,fn){
-  const ref=DBX.doc('market/'+id);
-  const lease=await ref.acquire({holder:myId,ttlMs:8000});
-  if(!lease.acquired){toast('Лот зараз оновлює інший гравець. Спробуй ще раз.');return}
-  const snap=await ref.get();
-  if(!snap.exists){toast('Лот уже недоступний.');return}
-  const l=normLot(id,snap.data());
-  if(!l){toast('Лот пошкоджений.');return}
-  return fn(ref,l);
-}
-async function createListing(){
-  if(!DBX||!myId||cloud.ro){toast('Для ринку потрібен доступ «Учасник».');return}
-  const p=S.garage.find(x=>String(x.id)===String(mf.pid));
-  const price=Math.floor(+mf.price);
-  if(!p){toast('Обери номер із гаража.');return}
-  if(p.off){toast('Номер знято з обліку. Спершу відновити його в гаражі.');return}
-  if(!(price>=1)||price>1e9){toast('Вкажи ціну від 1 ₴.');return}
-  if(mine().length>=6){toast('Забагато активних лотів. Максимум 6.');return}
-  const hours=[1,6,24].indexOf(+mf.hours)>=0?+mf.hours:6,kind=mf.kind==='auction'?'auction':'fixed';
-  const id=String(myId).slice(-8)+Date.now().toString(36)+ri(1296).toString(36);
-  const doc={seller:myId,kind,plate:{c:p.c,d:p.d,s:p.s,own:p.own?1:0,sp:p.sp||null},price,bid:0,bidder:null,bids:0,ends:kind==='auction'?Date.now()+hours*3600e3:0,status:'open',created:Date.now()};
-  try{await DBX.doc('market/'+id).set(doc)}catch(e){toast('Не вдалося виставити лот.');return}
-  settle();releaseFrame(p);
-  S.garage=S.garage.filter(x=>x.id!==p.id);if(S.cur===p.id)S.cur=null;
-  mf.pid='';mf.price='';
-  save();toast('Лот виставлено: '+p.c+' '+p.d+' '+p.s,true);render();
-}
-async function cancelLot(id){
-  if(!DBX||!myId)return;
-  try{
-    await withLease(id,async(ref,l)=>{
-      if(l.seller!==myId||l.status!=='open'||l.bidder){toast('Цей лот зняти не можна.');return}
-      await ref.delete();
-      toGarage(Object.assign({},l.plate,{fr:null}));save();toast('Номер повернуто в гараж.');render();
-    });
-  }catch(e){toast('Не вдалося зняти лот.')}
-}
-async function buyLot(id){
-  if(!DBX||!myId||cloud.ro){toast('Для ринку потрібен доступ «Учасник».');return}
-  try{
-    await withLease(id,async(ref,l)=>{
-      if(l.status!=='open'||l.kind!=='fixed'){toast('Лот уже недоступний.');return}
-      if(l.seller===myId){toast('Це твій лот.');return}
-      if(S.coins<l.price){toast('Не вистачає грошей.');return}
-      if(S.garage.length>=cap()){toast('У гаражі немає місця.');return}
-      await ref.update({status:'sold',buyer:myId,fin:l.price});
-      S.coins-=l.price;S.mk.bought++;qAdd('mkt',1);discover(l.plate);toGarage(Object.assign({},l.plate,{fr:null}));
-      check();save();toast('Куплено '+l.plate.c+' '+l.plate.d+' '+l.plate.s,true);render();
-    });
-  }catch(e){toast('Не вдалося купити лот.')}
-}
-async function placeBid(id){
-  if(!DBX||!myId||cloud.ro){toast('Для ринку потрібен доступ «Учасник».');return}
-  const amt=Math.floor(+(bidIn[id]!=null?bidIn[id]:0));
-  try{
-    await withLease(id,async(ref,l)=>{
-      if(l.status!=='open'||l.kind!=='auction'||l.ends<=Date.now()){toast('Аукціон завершено.');return}
-      if(l.seller===myId){toast('Це твій лот.');return}
-      if(!(amt>=minBid(l))){toast('Мінімальна ставка: '+fmt(minBid(l))+' ₴.');return}
-      if(S.coins<amt){toast('Не вистачає грошей на таку ставку.');return}
-      await ref.update({bid:amt,bidder:myId,bids:l.bids+1});
-      delete bidIn[id];toast('Ставку '+fmt(amt)+' ₴ прийнято.',true);
-    });
-  }catch(e){toast('Не вдалося зробити ставку.')}
-}
-/* дії, які гра виконує сама: виплата продавцю, повернення номера, розрахунок переможця */
-async function mkProcess(){
-  if(mkBusy||!DBX||!myId||cloud.ro)return;
-  mkBusy=true;
-  try{
-    const now=Date.now();
-    for(const l of market.slice()){
-      const key=l.id+':'+l.status+':'+l.bid;
-      if(mkDone.has(key))continue;
-      const ref=DBX.doc('market/'+l.id);
-      if(l.seller===myId){
-        if(l.status==='sold'){
-          mkDone.add(key);
-          await ref.delete();
-          const g=Math.floor((l.fin||l.price)*0.95);
-          S.coins+=g;S.mk.sold++;qAdd('mkt',1);check();save();toast('Лот продано · +'+fmt(g)+' ₴ (після комісії)',true);softRender();
-        }else if(l.status==='failed'||(l.status==='open'&&l.kind==='auction'&&((l.ends<now&&!l.bidder)||(l.bidder&&l.ends+DAY<now)))){
-          mkDone.add(key);
-          await ref.delete();
-          toGarage(Object.assign({},l.plate,{fr:null}));save();toast('Номер повернуто з ринку в гараж.');softRender();
-        }
-      }else if(l.status==='open'&&l.kind==='auction'&&l.ends<now&&l.bidder===myId){
-        mkDone.add(key);
-        await claimWin(l.id);
-      }
-    }
-  }catch(e){}
-  finally{mkBusy=false}
-}
-async function claimWin(id){
-  await withLease(id,async(ref,l)=>{
-    if(l.status!=='open'||l.bidder!==myId||l.ends>=Date.now())return;
-    if(S.coins>=l.bid){
-      await ref.update({status:'sold',buyer:myId,fin:l.bid});
-      S.coins-=l.bid;S.mk.bought++;qAdd('mkt',1);discover(l.plate);toGarage(Object.assign({},l.plate,{fr:null}));
-      check();save();toast('Виграно аукціон: '+l.plate.c+' '+l.plate.d+' '+l.plate.s,true);softRender();
-    }else{
-      await ref.update({status:'failed'});
-      toast('Аукціон виграно, але не вистачило грошей. Номер повернуто продавцю.');
-    }
-  });
-}
+const mkProcess=()=>{};
+setInterval(()=>{if(oxOk()&&!document.hidden)oxRefresh()},20000);
 
 /* ---------- shell ---------- */
 const VIEWS={gen:viewGen,garage:viewGarage,up:viewUp,quest:viewQuest,market:viewMarket,rank:viewRank};
@@ -1222,7 +1162,7 @@ function tickBtn(){
   else{b.disabled=false;b.textContent='Згенерувати номер'}
 }
 function render(){
-  $('#coins').textContent=fmt(S.coins);hdr();
+  $('#coins').textContent=fmt(S.coins);hdr();paintWallet();
   $('#view').innerHTML=VIEWS[tab]();
   renderNav();updateCreate();tickBtn();
 }
@@ -1275,8 +1215,8 @@ function autogenTick(){
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
   const a=b.dataset.act;
-  if(a==='tab'){tab=b.dataset.tab;gshow=30;render();window.scrollTo(0,0)}
-  else if(a==='sub'){sub[b.dataset.g]=b.dataset.k;render()}
+  if(a==='tab'){tab=b.dataset.tab;gshow=30;render();window.scrollTo(0,0);oxRefresh()}
+  else if(a==='sub'){sub[b.dataset.g]=b.dataset.k;render();if(b.dataset.g==='market')oxRefresh()}
   else if(a==='gen')generate(false);
   else if(a==='autotoggle'){S.auto=!S.auto;save();render()}
   else if(a==='agentoggle'){S.agen=!S.agen;save();render()}
@@ -1354,13 +1294,16 @@ document.addEventListener('click',e=>{
       toast('Нагорода: '+rwText(q.rw),true);render();
     }
   }
-  else if(a==='cat'){rkCat=b.dataset.k;selP=null;render()}
-  else if(a==='pl'){selP=(selP===b.dataset.id)?null:b.dataset.id;paintRank()}
+  else if(a==='cat'){ox.cat=b.dataset.k;selP=null;render();oxRefresh()}
+  else if(a==='pl')openPlayer(b.dataset.id);
+  else if(a==='mint')oxMint();
+  else if(a==='claimall')oxClaim();
+  else if(a==='claimone')oxClaim(+b.dataset.id);
   else if(a==='mkf'){mkF=b.dataset.k;render()}
-  else if(a==='list')createListing();
-  else if(a==='cancel')cancelLot(b.dataset.id);
-  else if(a==='buylot')buyLot(b.dataset.id);
-  else if(a==='bid')placeBid(b.dataset.id);
+  else if(a==='list')oxList();
+  else if(a==='cancel')oxCancel(b.dataset.id);
+  else if(a==='buylot')oxBuy(b.dataset.id);
+  else if(a==='bid')oxBid(b.dataset.id);
 });
 document.addEventListener('change',e=>{
   const id=e.target.id;
@@ -1368,7 +1311,7 @@ document.addEventListener('change',e=>{
   else if(id==='crCode'){cr.c=+e.target.value;updateCreate()}
   else if(id==='crA'){cr.a=e.target.value;updateCreate()}
   else if(id==='crB'){cr.b=e.target.value;updateCreate()}
-  else if(id==='mfPlate'){mf.pid=e.target.value;const p=S.garage.find(x=>String(x.id)===String(mf.pid));if(p&&!mf.price)mf.price=String(p.v);render()}
+  else if(id==='mfPlate'){mf.pid=e.target.value;const p=ox.plates.find(x=>x.id===mf.pid);if(p&&!mf.price)mf.price=String(p.v);render()}
   else if(id==='mfKind'){mf.kind=e.target.value;render()}
   else if(id==='mfHours'){mf.hours=e.target.value}
 });
@@ -1398,5 +1341,4 @@ setInterval(()=>{mkProcess();if(tab==='market')softRender()},20000);
 ensureQ();taxTick();check();save();render();initCloud();
 })();
 </script>
-
 </body></html>
