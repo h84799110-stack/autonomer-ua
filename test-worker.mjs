@@ -28,7 +28,7 @@ let n = 0; const ok = (m) => console.log('ok', ++n, m);
 
 // auth
 let r = await handleOx(new Request('https://x/api/ox/me'), env); assert.equal(r.status, 401); ok('no auth → 401');
-r = await handleOx(new Request('https://x/api/ox/me', { headers: { Authorization: 'tma ' + U.a.replace(/hash=./, 'hash=0') } }), env); assert.equal(r.status, 401); ok('bad hash → 401');
+r = await handleOx(new Request('https://x/api/ox/me', { headers: { Authorization: 'tma ' + U.a.replace(/hash=./, 'hash=Z') } }), env); assert.equal(r.status, 401); ok('bad hash → 401');
 // grant
 assert.equal(await bal('a'), 5000); assert.equal(await bal('b'), 5000); assert.equal(await bal('a'), 5000); assert.equal(await bal('c'), 5000); ok('5000 each, grant once');
 assert.equal(db._s.prepare("SELECT COUNT(*) n FROM ox_ledger WHERE kind='grant'").get().n, 3); ok('grant ledger once per user');

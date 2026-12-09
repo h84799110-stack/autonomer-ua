@@ -384,9 +384,10 @@ function safePlate(o){
 
 /* ---------- state ---------- */
 const KEY='avtonomer-ua-1';
+const SV_DEFAULTS={coins:60,garage:[],gen:0,sold:0,custom:0,regs:[],tags:[],best:-1,maxCoins:60,ach:{},next:1,cur:null,f7:0,up:{},pend:null,auto:true,agen:true,q:null,frames:{},fb:0,bank:0,fat:Date.now(),mk:{sold:0,bought:0},slots:null,xp:0,boost:0,wq:null,taxp:0,qd:0,wd:0,fcol:0,st:0,cnt:null,sps:[],apay:true};
 let S={};
 try{S=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){S={}}
-S=Object.assign({coins:60,garage:[],gen:0,sold:0,custom:0,regs:[],tags:[],best:-1,maxCoins:60,ach:{},next:1,cur:null,f7:0,up:{},pend:null,auto:true,agen:true,q:null,frames:{},fb:0,bank:0,fat:Date.now(),mk:{sold:0,bought:0},slots:null,xp:0,boost:0,wq:null,taxp:0,qd:0,wd:0,fcol:0,st:0,cnt:null,sps:[],apay:true},S);
+S=Object.assign(JSON.parse(JSON.stringify(SV_DEFAULTS)),S);
 S.mk=Object.assign({sold:0,bought:0},S.mk);
 if(typeof S.genCode!=='string'||(S.genCode&&regOfCode(S.genCode)<0))S.genCode='';
 S.garage.forEach(p=>{if(p.v==null)p.v=plateValue(p.c,p.d,p.s,p.t,(p.tg||[]).length)});
@@ -1441,8 +1442,7 @@ function svApply(clean){
   if(clean.slots)clean.slots=clean.slots.map(s=>({f:s.f,pid:ids.has(s.pid)?s.pid:null}));
   if(clean.cur!=null&&!ids.has(clean.cur))clean.cur=null;
   const keep={ox:S.ox,xout:S.xout,xgone:S.xgone};
-  for(const k of Object.keys(S))delete S[k];
-  Object.assign(S,clean,keep);
+  S=Object.assign(JSON.parse(JSON.stringify(SV_DEFAULTS)),clean,keep);
   save();
   return before-clean.garage.length;
 }
