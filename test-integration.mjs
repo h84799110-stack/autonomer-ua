@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { withOx } from './wrap.js';
+import existing from './existing-worker.stub.js';
+import { makeD1 } from './d1shim.mjs';
+const env = { DB: makeD1(new URL('./schema.sql', import.meta.url).pathname), BOT_TOKEN: '1:T' };
+const w = withOx(existing);
+let n = 0; const ok = (m) => console.log('ok', ++n, m);
+let r = await w.fetch(new Request('https://x/api/me'), env, {}); assert.equal(await r.text(), 'existing:/api/me'); ok('existing route /api/me still served by the existing worker');
+r = await w.fetch(new Request('https://x/'), env, {}); assert.equal(await r.text(), 'existing:/'); ok('root route untouched');
+r = await w.fetch(new Request('https://x/api/ox/me'), env, {}); assert.equal(r.status, 401); assert.equal(existing.calls.fetch, 2); ok('/api/ox/* handled by ox (401 without auth), existing not called');
+assert.equal(typeof w.queue, 'function'); assert.equal(await w.queue(), 'q'); ok('other handlers of the existing worker preserved');
+const waits = []; await w.scheduled({}, env, { waitUntil: (p) => waits.push(p) }); await Promise.all(waits);
+assert.equal(existing.calls.scheduled, 1); ok('existing scheduled still runs, ox settlement added');
+const tabs = env.DB._s.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name);
+assert.ok(tabs.every((x) => x.startsWith('ox_') || x.startsWith('sqlite_'))); ok('schema.sql creates only ox_* tables');
+console.log('INTEGRATION PASSED', n);

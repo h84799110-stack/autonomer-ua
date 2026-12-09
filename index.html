@@ -230,6 +230,8 @@ input#crDigits{font:600 28px/1 var(--f-plate);letter-spacing:.14em;text-align:ce
 .wallet.ox{font-size:15px;padding:4px 12px 3px;border-color:#2c5ea8;background:#14233d}
 .wallet.ox b{font:600 11px/1 var(--f-body);letter-spacing:.06em;text-transform:uppercase;color:#8fb8ff}
 .wallet.ox[hidden]{display:none}
+.svt{width:100%;border-collapse:collapse;font-size:14px}.svt th,.svt td{padding:6px 4px;border-bottom:1px solid var(--line,#ffffff22);text-align:right}.svt th:first-child,.svt td:first-child{text-align:left}
+.bk{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line,#ffffff22)}
 </style>
 
 <header class="top"><div class="wrap row">
@@ -297,10 +299,10 @@ const SP={
 };
 const SPK=Object.keys(SP),SPN=SPK.map(k=>SP[k].n),SPCH=0.04;
 const spValue=(k,c,d,s)=>Math.round(plateValue(c,d,s,SP[k].t,1)*1.5);
-function makeSpecial(){
+function makeSpecial(fc){
   let r=Math.random()*100,k=SPK[0];
   for(const key of SPK){r-=SP[key].w;if(r<0){k=key;break}}
-  const rg=ri(REGIONS.length),c=pick(REGIONS[rg].c),d=rdg(4),s=rs();
+  const rg=(fc?regOfCode(fc):ri(REGIONS.length)),c=(fc||pick(REGIONS[rg].c)),d=rdg(4),s=rs();
   return {c,d,s,t:SP[k].t,r:rg,tg:[SP[k].n],sp:k,v:spValue(k,c,d,s)};
 }
 /* ---------- rarity ---------- */
@@ -335,6 +337,17 @@ function plateValue(c,d,s,t,ntags){
   return Math.max(5,Math.round(TIERS[t].base*f*(1+ex)));
 }
 const OWN_MULT=3, OWN_PRICE=10;
+/* ЦІНИ ГЕНЕРАЦІЇ ЗА РЕГІОНАМИ (ЛОКАЛЬНА гра; онлайн-ціни задаються на сервері окремо у prices.js).
+   Порядок: byCode[код] -> byRegion[назва регіону] -> pickDefault (код обрано вручну) або randomDefault (випадковий).
+   AI і KA нижче: приклади з постановки, змініть або приберіть. */
+const PRICES_LOCAL={randomDefault:0,pickDefault:50,byRegion:{},byCode:{AI:1000,KA:2000}};
+const regOfCode=c=>REGIONS.findIndex(R=>R.c.indexOf(c)>=0);
+const hasK=(o,k)=>!!o&&Object.prototype.hasOwnProperty.call(o,k);
+const priceOfCode=(cfg,code,pickIt)=>{const r=regOfCode(code);if(r<0)return 0;if(hasK(cfg.byCode,code))return cfg.byCode[code];if(hasK(cfg.byRegion,REGIONS[r].n))return cfg.byRegion[REGIONS[r].n];return pickIt?cfg.pickDefault:cfg.randomDefault};
+const rollCode=()=>pick(REGIONS[ri(REGIONS.length)].c);
+let genRoll=null;  // показаний гравцю випадковий код: ціну видно ДО натискання, генерується саме він
+const genCode=()=>S.genCode||(genRoll||(genRoll=rollCode()));
+const genPrice=()=>priceOfCode(PRICES_LOCAL,genCode(),!!S.genCode);
 const other=a=>(a+1+ri(9))%10;
 const palD=()=>{const a=ri(10),b=other(a);return ''+a+b+b+a};
 const abD=()=>{const a=ri(10),b=other(a);return ''+a+b+a+b};
@@ -375,6 +388,7 @@ let S={};
 try{S=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){S={}}
 S=Object.assign({coins:60,garage:[],gen:0,sold:0,custom:0,regs:[],tags:[],best:-1,maxCoins:60,ach:{},next:1,cur:null,f7:0,up:{},pend:null,auto:true,agen:true,q:null,frames:{},fb:0,bank:0,fat:Date.now(),mk:{sold:0,bought:0},slots:null,xp:0,boost:0,wq:null,taxp:0,qd:0,wd:0,fcol:0,st:0,cnt:null,sps:[],apay:true},S);
 S.mk=Object.assign({sold:0,bought:0},S.mk);
+if(typeof S.genCode!=='string'||(S.genCode&&regOfCode(S.genCode)<0))S.genCode='';
 S.garage.forEach(p=>{if(p.v==null)p.v=plateValue(p.c,p.d,p.s,p.t,(p.tg||[]).length)});
 if(S.pend){const p=S.pend;if(p.v==null)p.v=plateValue(p.c,p.d,p.s,p.t,p.tg.length);p.id=S.next++;p.at=Date.now();S.garage.unshift(p);S.pend=null}
 
@@ -585,13 +599,13 @@ function check(){
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}schedulePush()}
 
 /* ---------- game logic ---------- */
-function makePlate(ft){
-  if(ft==null&&Math.random()<SPCH)return makeSpecial();
+function makePlate(ft,fc){
+  if(ft==null&&Math.random()<SPCH)return makeSpecial(fc);
   let t=0;
   if(ft!=null)t=ft;
   else{const pr=probs();let r=Math.random()*100;for(;t<5;t++){r-=pr[t];if(r<0)break}}
   for(let i=0;i<400;i++){
-    const o=pick(G[t])(),rg=ri(REGIONS.length),c=pick(REGIONS[rg].c);
+    const o=pick(G[t])(),rg=(fc?regOfCode(fc):ri(REGIONS.length)),c=(fc||pick(REGIONS[rg].c));
     const s=o.s==='dbl'?dblL():o.s==='m'?c:rs();
     const ev=evaluate(c,o.d,s);
     if(ev.t===t||i===399){
@@ -722,6 +736,9 @@ function viewGen(){
   return ''
   +'<section class="panel stage"><div id="host">'+plateHTML(show.c,show.d,show.s,show.t,'',(show.id?frameOf(show):-1),show.sp)+'</div><div class="stmeta">'+meta+'</div></section>'
   +'<div class="btns">'+acts+(tg.length?'<div class="btns two">'+tg.join('')+'</div>':'')+'</div>'
+  +'<section class="panel" style="display:grid;gap:8px"><div class="field full"><label for="genCode">Регіон номера</label><select id="genCode"><option value=""'+(!S.genCode?' selected':'')+'>Випадковий: '+genCode()+' · '+fmt(priceOfCode(PRICES_LOCAL,genCode(),false))+' ₴</option>'+REGIONS.map(r=>'<optgroup label="'+esc(r.n)+'">'+r.c.map(c=>'<option value="'+c+'"'+(S.genCode===c?' selected':'')+'>'+c+' · '+r.n+' · '+fmt(priceOfCode(PRICES_LOCAL,c,true))+' ₴</option>').join('')+'</optgroup>').join('')+'</select></div>'
+    +(!S.genCode?'<button class="btn sm" type="button" data-act="genreroll">Інший випадковий регіон</button>':'')
+    +'<p class="note">Ціна генерації залежить від регіону й показана до натискання. Гроші списуються лише коли номер створено. Авто-генерація бере тільки безкоштовні коди.</p></section>'
   +'<section class="panel"><div class="stats"><div><span>Згенеровано</span><b>'+fmt(S.gen)+'</b></div><div><span>Гараж</span><b>'+S.garage.length+'/'+cap()+'</b></div><div><span>Капітал</span><b>'+fmt(score())+'</b></div></div></section>'
   +'<section class="panel"><p class="h">Шанси та ринкова ціна</p>'+(luckBonus()>0?'<p class="note" style="margin-bottom:8px">Удача від зареєстрованих номерів: +'+Math.round(luckBonus()*100)+'%</p>':'')+'<div class="odds">'+odds+'</div></section>'
   +'<p class="note"><b>Формат номера:</b> код регіону, чотири цифри, серія. На українських номерах лише 12 латинських літер: A B C E H I K M O P T X. Коди регіонів у грі взяті зі старої серії, тому на реальних номерах вони можуть відрізнятися.</p>';
@@ -741,10 +758,11 @@ function taxLine(p){
 const emptyFrame=f=>'<div class="plate" data-f="'+f+'"><div class="frm"><div class="pl empty"><div class="band"><i class="flag"></i><b>UA</b></div><div class="txt">порожньо</div></div></div></div>';
 
 function viewGarage(){
-  const head=segHTML('garage',[['list','Номери'],['create','Свій'],['frames','Вітрина'],['regions','Регіони']],sub.garage);
+  const head=segHTML('garage',[['list','Номери'],['create','Свій'],['frames','Вітрина'],['regions','Регіони'],['save','Збереження']],sub.garage);
   if(sub.garage==='create')return head+viewCreate();
   if(sub.garage==='frames')return head+viewFrames();
   if(sub.garage==='regions')return head+viewRegions();
+  if(sub.garage==='save')return head+viewSave();
   let list=S.garage.filter(p=>gf<0||p.t===gf);
   if(gs==='rare')list=list.slice().sort((a,b)=>b.t-a.t||b.v-a.v);
   if(gs==='tax')list=list.slice().sort((a,b)=>(a.off?-1:0)-(b.off?-1:0)||a.due-b.due);
@@ -760,6 +778,7 @@ function viewGarage(){
     const acts=p.off
       ?'<button class="btn sm" type="button" data-act="restore" data-id="'+p.id+'"'+(S.coins<restoreCost(p)?' disabled':'')+'>Відновити · '+fmt(restoreCost(p))+' ₴</button><button class="btn sm" type="button" data-act="tostate" data-id="'+p.id+'">Державі +'+fmt(Math.round(p.v*0.5))+' ₴</button>'
       :'<button class="btn sm" type="button" data-act="sell" data-id="'+p.id+'">Продати +'+fmt(sellPrice(p))+' ₴</button>'
+        +(canXport(p)?'<button class="btn sm" type="button" data-act="xopen" data-id="'+p.id+'">На онлайн-ринок</button>':'')
         +(p.due-Date.now()<=2*periodMs(p)?'<button class="btn sm" type="button" data-act="tax" data-id="'+p.id+'"'+(S.coins<taxOf(p)?' disabled':'')+'>'+(p.due-Date.now()<=DAYMS?'Сплатити ':'Наперед ')+fmt(taxOf(p))+' ₴</button>':'');
     return '<article class="gcard'+(p.off?' offc':'')+'">'+plateHTML(p.c,p.d,p.s,p.t,'',f,p.sp)
     +'<div class="gfoot"><div class="m"><div class="chips" style="justify-content:flex-start">'+chipHTML(p.t)+(p.off?'<span class="chip off">Знято з обліку</span>':'')+'<span class="reg">'+REGIONS[p.r].n+(p.own?' · свій номер':'')+'</span></div>'+tagsHTML(p.tg)
@@ -775,7 +794,7 @@ function viewGarage(){
   const over=S.garage.length>=cap();
   return head
   +'<div class="cap"><h2>Гараж '+S.garage.length+'/'+cap()+'</h2><p class="hint">Колекція коштує '+fmt(total)+' ₴ за ринковою ціною.'+(over?' Місць немає, генерація призупинена.':'')+'</p><div class="bar" style="margin:0"><i style="width:'+Math.min(100,Math.round(S.garage.length/cap()*100))+'%"></i></div></div>'
-  +taxPanel
+  +xportPanel()+taxPanel
   +(S.garage.length?'<div class="tools"><div class="fchips">'+chips+'</div>'
     +'<div class="sorts">Порядок: <button class="f" type="button" data-act="sort" data-s="new" aria-pressed="'+(gs==='new')+'">Новіші</button><button class="f" type="button" data-act="sort" data-s="rare" aria-pressed="'+(gs==='rare')+'">Цінніші</button><button class="f" type="button" data-act="sort" data-s="tax" aria-pressed="'+(gs==='tax')+'">За податком</button></div>'
     +(commons.length>1?'<button class="btn sm" type="button" data-act="sellc">Продати всі звичайні: '+commons.length+' шт. · +'+fmt(cv)+' ₴</button>':'')+'</div>'
@@ -921,8 +940,9 @@ const OX_API=String(window.OX_API||'https://broad-surf-9fc4autonomer-ua-api.h847
 const TGW=window.Telegram&&window.Telegram.WebApp;
 try{if(TGW){TGW.ready();TGW.expand&&TGW.expand()}}catch(e){}
 const oxInit=()=>(TGW&&TGW.initData)||window.OX_INIT||'';
-S.ox=Object.assign({seen:0},S.ox);
-const ox={st:oxInit()?'init':'off',me:null,cfg:{mint_cost:100,fee_pct:5,max_open:10,max_plates:100},listings:[],plates:[],inbox:{items:[],unclaimed:0,unclaimed_count:0},
+S.ox=Object.assign({},S.ox);
+if(!S.ox.seen||typeof S.ox.seen!=='object')S.ox.seen={};  // останній оброблений id вхідних, окремо для кожного онлайн-гравця
+const ox={st:oxInit()?'init':'off',me:null,cfg:{mint_cost:100,fee_pct:5,max_open:10,max_plates:100,prices:{randomDefault:100,pickDefault:160,byRegion:{},byCode:{}},import_fee_pct:40,import_max_tier:2,import_per_day:3},pickCode:'',quote:null,listings:[],plates:[],inbox:{items:[],unclaimed:0,unclaimed_count:0},
   board:null,cat:'balance',prof:{},skew:0,pend:{}};
 let selP=null,bidIn={},mf={pid:'',kind:'fixed',price:'',hours:'6'},mkF='all';
 const CATS=[['balance','Баланс','₴'],['capital','Капітал','₴'],['deals','Угод','' ],['volume','Обіг','₴'],['best','Найцінніший','₴'],['plates','Номерів',''],['wins','Аукціонів виграно','']];
@@ -931,7 +951,7 @@ const OXERR={
   listing_closed:'Лот вже закрито: його купили, зняли або аукціон завершився.',outbid:'Ставку вже перебито. Онови ціну й спробуй ще раз.',
   bid_too_low:'Ставка занадто низька.',own_listing:'Не можна купувати або робити ставки на власний лот.',too_many_listings:'Забагато активних лотів.',
   garage_full:'Онлайн-гараж повний.',already_listed:'Цей номер уже виставлено.',has_bids:'Є ставки, лот зняти не можна.',not_found:'Не знайдено.',
-  bad_request:'Некоректні дані.',not_fixed:'Це аукціон: зроби ставку.',not_auction:'Це лот із фіксованою ціною.',try_again:'Сервер зайнятий, спробуй ще раз.',server_error:'Помилка сервера.'
+  bad_request:'Некоректні дані.',bad_region:'Невідомий код регіону.',bad_quote:'Ціну не підтверджено. Оновлюю.',quote_expired:'Ціна застаріла. Показую нову.',already_imported:'Номер уже перенесено онлайн.',quote_used:'Цю ціну вже використано. Показую нову.',price_changed:'Ціна змінилась. Показую нову.',bad_plate:'Номер не підходить для онлайн-реєстрації.',too_rare:'Цей номер занадто рідкісний для переносу.',plate_exists:'Такий номер уже існує онлайн.',import_limit:'Ліміт переносів на добу вичерпано.',not_fixed:'Це аукціон: зроби ставку.',not_auction:'Це лот із фіксованою ціною.',try_again:'Сервер зайнятий, спробуй ще раз.',server_error:'Помилка сервера.'
 };
 const oxMsg=e=>(e&&e.code&&OXERR[e.code])||'Немає зв\'язку із сервером. Перевір інтернет і баланс.';
 async function oxCall(method,path,body){
@@ -969,15 +989,18 @@ function paintWallet(){
 async function loadMe(){const j=await oxCall('GET','me');ox.cfg=Object.assign(ox.cfg,j.cfg);setMe(j.me);ox.st='ok'}
 async function loadInbox(){
   const j=await oxCall('GET','inbox');ox.inbox=j;
-  const fresh=j.items.filter(i=>i.id>S.ox.seen&&(i.kind==='sale'||i.kind==='auction_won')).sort((a,b)=>a.id-b.id);
-  let changed=false;
+  const who=ox.me&&ox.me.id;if(!who)return;
+  const mx=j.items.reduce((m,i)=>Math.max(m,i.id),0);
+  // Перше завантаження на цьому пристрої: старі події лише запам'ятовуємо, нагород за них немає.
+  if(!(who in S.ox.seen)){S.ox.seen[who]=mx;save();return}
+  const seen=S.ox.seen[who];
+  const fresh=j.items.filter(i=>i.id>seen&&(i.kind==='sale'||i.kind==='auction_won')).sort((a,b)=>a.id-b.id);
   fresh.forEach(i=>{
-    changed=true;qAdd('mkt',1);
+    qAdd('mkt',1);
     if(i.kind==='sale'){S.mk.sold++;toast('Номер продано · +'+fmt(i.amount)+' ₴ онлайн (після комісії)',true)}
     else{S.mk.bought++;toast('Виграно аукціон · '+(i.plate?i.plate.c+' '+i.plate.d+' '+i.plate.s:''),true)}
   });
-  const mx=j.items.reduce((m,i)=>Math.max(m,i.id),S.ox.seen);
-  if(mx!==S.ox.seen||changed){S.ox.seen=mx;check();save()}
+  if(mx>seen){S.ox.seen[who]=mx;check();save()}
 }
 async function loadListings(){const j=await oxCall('GET','listings');ox.skew=j.now-Date.now();ox.listings=j.listings.map(l=>Object.assign({},l,{plate:oxPlate(l.plate)})).filter(l=>l.plate)}
 async function loadPlates(){const j=await oxCall('GET','plates');ox.plates=j.plates.map(p=>Object.assign(oxPlate(p)||{},{listing:p.listing})).filter(p=>p.c)}
@@ -986,9 +1009,12 @@ async function oxRefresh(){
   if(ox.st==='off')return;
   try{
     await loadMe();
+    await oxFlushOut();
     const jobs=[loadInbox()];
     if(tab==='market'){jobs.push(sub.market==='mine'?loadPlates():loadListings());if(sub.market==='mine')jobs.push(loadListings())}
+    if(tab==='market'&&sub.market==='mine'&&!ox.pickCode&&!quoteFresh())jobs.push(loadQuote());
     if(tab==='rank')jobs.push(loadBoard());
+    if(tab==='rank'&&!sv.pubKnown){sv.pubKnown=1;jobs.push(svSyncPubFlag())}
     await Promise.all(jobs);
     ox.st='ok';
   }catch(e){if(e.code==='unauthorized')ox.st='off';else if(ox.st!=='ok')ox.st='err'}
@@ -1006,7 +1032,8 @@ function viewRank(){
   return '<div><h2>Рейтинг</h2><p class="hint" style="margin-top:4px">Тільки підтверджена сервером онлайн-статистика. Локальні монети й гараж у рейтингу не враховуються. Торкнись гравця, щоб побачити профіль.</p></div>'
     +chips+me+(st?'<p class="note">'+st+'</p>':'')
     +'<section class="panel" id="rankPanel" '+((ox.board&&ox.board.rows.length)?'':'hidden')+'><div id="rankList">'+rankRows()+'</div></section>'
-    +'<p class="note">Капітал = онлайн-баланс + ставки в аукціонах + вхідні + вартість онлайн-номерів.</p>';
+    +'<p class="note">Капітал = онлайн-баланс + ставки в аукціонах + вхідні + вартість онлайн-номерів.</p>'
+    +viewLocalBlock();
 }
 function statsHTML(p,top){
   const kv=[['Баланс',fmt(p.balance)+' ₴'],['Капітал',fmt(p.capital)+' ₴'],['Онлайн-номерів',fmt(p.plates)],['Куплено',fmt(p.buys)],['Продано',fmt(p.sells)],['Обіг',fmt(p.volume)+' ₴'],['Виграно аукціонів',fmt(p.wins)],['Створено номерів',fmt(p.mints)]];
@@ -1020,7 +1047,7 @@ function rankRows(){
   return ox.board.rows.map(r=>{
     const mine=r.id===mid,pf=ox.prof[r.id];
     return '<div class="rkw'+(mine?' mine':'')+'"><button class="rk" type="button" data-act="pl" data-id="'+r.id+'"><span class="n">'+r.rank+'</span><span class="av"></span><span class="who"><b>'+esc(r.name)+(mine?' (ти)':'')+'</b><span>'+fmt(r.plates)+' номерів · '+fmt(r.deals)+' угод</span></span><span class="sc">'+fmt(r[ox.board.cat])+(cat[2]?' '+cat[2]:'')+'</span></button>'
-      +(String(selP)===String(r.id)?(pf?statsHTML(pf.player,pf.top):'<p class="note">Завантажую…</p>'):'')+'</div>';
+      +(String(selP)===String(r.id)?(pf?statsHTML(pf.player,pf.top)+svLocalOf(pf):'<p class="note">Завантажую…</p>'):'')+'</div>';
   }).join('');
 }
 function paintRank(){const el=$('#rankList');if(!el)return;el.innerHTML=rankRows();const pn=$('#rankPanel');if(pn)pn.hidden=!(ox.board&&ox.board.rows.length)}
@@ -1075,19 +1102,26 @@ function viewMarket(){
     const free=ox.plates.filter(p=>p.state==='owned');
     const options='<option value="">Обери номер</option>'+free.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===mf.pid?' selected':'')+'>'+p.c+' '+p.d+' '+p.s+' · '+TIERS[p.t].n+'</option>').join('');
     const sel=ox.plates.find(p=>p.id===mf.pid);
-    const mint='<section class="panel" style="display:grid;gap:10px"><p class="h" style="margin:0">Отримати онлайн-номер</p><p class="note">Номер створює сервер: рідкість і ціна випадкові й підтверджені. Вартість: <b>'+fmt(ox.cfg.mint_cost)+' ₴</b> онлайн. Ліміт '+ox.cfg.max_plates+' номерів.</p>'
-      +'<button class="btn pri" type="button" data-act="mint"'+((busyKey('mint')||ox.me.balance<ox.cfg.mint_cost)?' disabled':'')+'>Створити номер за '+fmt(ox.cfg.mint_cost)+' ₴</button></section>';
+    const pr=ox.cfg.prices,q=ox.quote,rand=!ox.pickCode;
+    const mcost=rand?(q?q.price:null):priceOfCode(pr,ox.pickCode,true);
+    const randLabel=q?'Випадковий: '+q.code+' · '+fmt(q.price)+' ₴':'Випадковий (завантажую ціну…)';
+    const mint='<section class="panel" style="display:grid;gap:10px"><p class="h" style="margin:0">Отримати онлайн-номер</p>'
+      +'<div class="field full"><label for="oxCode">Регіон</label><select id="oxCode"><option value=""'+(rand?' selected':'')+'>'+randLabel+'</option>'+REGIONS.map(r=>'<optgroup label="'+esc(r.n)+'">'+r.c.map(c=>'<option value="'+c+'"'+(ox.pickCode===c?' selected':'')+'>'+c+' · '+r.n+' · '+fmt(priceOfCode(pr,c,true))+' ₴</option>').join('')+'</optgroup>').join('')+'</select></div>'
+      +(rand?'<button class="btn sm" type="button" data-act="oxreroll"'+(busyKey('quote')?' disabled':'')+'>Інший випадковий регіон</button>':'')
+      +'<p class="note">Номер створює сервер: рідкість і ціна номера випадкові й підтверджені. Вартість створення залежить від регіону; сервер сам її перевіряє й показану ціну не змінює.</p>'
+      +'<button class="btn pri" type="button" data-act="mint"'+((busyKey('mint')||mcost==null||ox.me.balance<mcost)?' disabled':'')+'>Створити — '+(mcost==null?'…':fmt(mcost)+' ₴')+'</button></section>';
     const form='<section class="panel" style="display:grid;gap:12px"><p class="h" style="margin:0">Виставити номер</p><div class="form">'
       +'<div class="field full"><label for="mfPlate">Онлайн-номер</label><select id="mfPlate">'+options+'</select></div>'
       +'<div class="field"><label for="mfKind">Тип</label><select id="mfKind"><option value="fixed"'+(mf.kind==='fixed'?' selected':'')+'>Фіксована ціна</option><option value="auction"'+(mf.kind==='auction'?' selected':'')+'>Аукціон</option></select></div>'
       +'<div class="field"><label for="mfPrice">'+(mf.kind==='auction'?'Стартова ціна, ₴':'Ціна, ₴')+'</label><input id="mfPrice" inputmode="numeric" value="'+esc(mf.price)+'" placeholder="'+(sel?sel.v:'')+'"></div>'
       +(mf.kind==='auction'?'<div class="field full"><label for="mfHours">Тривалість</label><select id="mfHours">'+[1,6,24].map(h=>'<option value="'+h+'"'+(String(mf.hours)===String(h)?' selected':'')+'>'+h+' год</option>').join('')+'</select></div>':'')
-      +'</div><p class="note">'+(sel?'Оцінка номера: '+fmt(sel.v)+' ₴. ':'')+'Комісія ринку '+ox.cfg.fee_pct+'% з ціни продажу. Локальні номери з гаража на онлайн-ринок виставити не можна.</p>'
+      +'</div><p class="note">'+(sel?'Оцінка номера: '+fmt(sel.v)+' ₴. ':'')+'Комісія ринку '+ox.cfg.fee_pct+'% з ціни продажу. Номери з локального гаража виставляються з вкладки «Гараж»: кнопка «На онлайн-ринок».</p>'
       +'<button class="btn pri" type="button" data-act="list"'+(busyKey('list')?' disabled':'')+'>Виставити лот</button></section>';
     const lots=ox.listings.filter(l=>l.mine);
     const lotsHtml=lots.length?'<div class="glist">'+lots.map(l=>lotHTML(l,true)).join('')+'</div>':'<div class="empty">Активних лотів немає.</div>';
     const all=ox.plates.length?'<div class="glist">'+ox.plates.map(p=>'<article class="gcard">'+platePH(p)+'<div class="gfoot"><div class="m"><div class="chips" style="justify-content:flex-start">'+chipHTML(p.t)+'<span class="reg">'+REGIONS[p.r].n+'</span></div>'+tagsHTML(p.tg)+'<span class="note">Оцінка: <b>'+fmt(p.v)+' ₴</b>'+(p.state==='listed'?' · на ринку':'')+'</span></div></div></article>').join('')+'</div>':'<div class="empty">Онлайн-номерів ще немає. Створи перший за '+fmt(ox.cfg.mint_cost)+' ₴.</div>';
-    return head+bar+mint+form+'<div><h2>Мої лоти</h2></div>'+lotsHtml+'<div><h2>Мої онлайн-номери ('+ox.plates.length+')</h2></div>'+all;
+    const pendX=S.xout.length?'<p class="alert">Очікують підтвердження перенесення з гаража: '+S.xout.length+'. Номер уже прибрано з гаража й він не пропаде: запит буде повторено автоматично, гроші не спишуться двічі. <button class="btn sm" type="button" data-act="xretry">Повторити зараз</button></p>':'';
+    return head+bar+pendX+mint+form+'<div><h2>Мої лоти</h2></div>'+lotsHtml+'<div><h2>Мої онлайн-номери ('+ox.plates.length+')</h2></div>'+all;
   }
   const chips='<div class="fchips">'+[['all','Усі'],['fixed','Фіксована ціна'],['auction','Аукціони']].map(x=>'<button class="f" type="button" data-act="mkf" data-k="'+x[0]+'" aria-pressed="'+(mkF===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
   const list=ox.listings.filter(l=>!l.mine&&(mkF==='all'||l.kind===mkF)&&(l.kind==='fixed'||l.ends>nowS()));
@@ -1104,7 +1138,23 @@ async function oxAct(key,fn){
   catch(e){toast(oxMsg(e));if(e.code==='net')toast('Результат невідомий: оновлюю дані.')}
   finally{delete ox.pend[key];await oxRefresh()}
 }
-const oxMint=()=>oxAct('mint',async()=>{const j=await oxCall('POST','mint');toast('Новий номер: '+j.plate.c+' '+j.plate.d+' '+j.plate.s+' · оцінка '+fmt(j.plate.v)+' ₴',true)});
+async function loadQuote(){try{const j=await oxCall('GET','quote');ox.quote={code:j.code,price:j.price,quote:j.quote,expires:j.expires,skew:j.expires-Date.now()}}catch(e){ox.quote=null}}
+const quoteFresh=()=>ox.quote&&ox.quote.expires-ox.skew>Date.now()+15000;
+const oxReroll=()=>oxAct('quote',async()=>{await loadQuote()});
+function oxPickCode(v){ox.pickCode=v;if(!v&&!quoteFresh())oxAct('quote',async()=>{await loadQuote()});else render()}
+const oxMint=()=>oxAct('mint',async()=>{
+  let body;
+  if(ox.pickCode)body={code:ox.pickCode};
+  else{
+    if(!quoteFresh()){await loadQuote();toast('Ціну оновлено. Перевір і підтверди ще раз.');return}
+    body={quote:ox.quote.quote};
+  }
+  let j;
+  try{j=await oxCall('POST','mint',body)}
+  catch(e){if(['bad_quote','quote_expired','quote_used','price_changed'].indexOf(e.code)>=0){ox.quote=null;await loadQuote()}throw e}
+  if(!ox.pickCode)await loadQuote();   // наступна показана ціна завжди справжня
+  toast('Новий номер: '+j.plate.c+' '+j.plate.d+' '+j.plate.s+' · оцінка '+fmt(j.plate.v)+' ₴ · −'+fmt(j.cost)+' ₴ онлайн',true);
+});
 const oxList=()=>oxAct('list',async()=>{
   const price=parseInt(mf.price,10);
   if(!mf.pid){toast('Обери онлайн-номер.');return}
@@ -1128,12 +1178,412 @@ const oxClaim=id=>oxAct('claim',async()=>{
   toast(j.claimed?'Отримано '+fmt(j.claimed)+' ₴ онлайн.':'Нічого забирати.',!!j.claimed);
 });
 
+/* --- перенесення номера з локального гаража в онлайн-гараж ---
+   Номер одразу прибирається з гаража й зберігається в S.xout, поки сервер не підтвердить результат.
+   Запит має ключ op: повтор після обриву зв'язку ніколи не списує гроші вдруге. */
+if(!Array.isArray(S.xout))S.xout=[];
+let xf=null,outBusy=false;
+const newOp=()=>{try{return 'x'+crypto.randomUUID().replace(/-/g,'')}catch(e){return 'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,14)}};
+const xFee=p=>Math.max(1,Math.ceil(p.v*ox.cfg.import_fee_pct/100));
+const canXport=p=>oxOk()&&!!ox.me&&!p.off&&!p.own&&p.t<=ox.cfg.import_max_tier;
+function xOpen(id){const p=S.garage.find(x=>x.id===id);if(!p||!canXport(p))return;xf={id,price:String(p.v),kind:'fixed',hours:'6'};render();window.scrollTo(0,0)}
+function xportPanel(){
+  const pend=S.xout.length?'<p class="note">Очікують підтвердження перенесення: '+S.xout.length+'. Повторимо автоматично.</p>':'';
+  if(!xf)return pend;
+  const p=S.garage.find(x=>x.id===xf.id);if(!p)return pend;
+  const fee=xFee(p),cf=ox.cfg;
+  return pend+'<section class="panel" style="display:grid;gap:12px"><p class="h" style="margin:0">Виставити на онлайн-ринок</p>'+platePH(p)
+    +'<div class="form"><div class="field"><label for="xfKind">Тип</label><select id="xfKind"><option value="fixed"'+(xf.kind==='fixed'?' selected':'')+'>Фіксована ціна</option><option value="auction"'+(xf.kind==='auction'?' selected':'')+'>Аукціон</option></select></div>'
+    +'<div class="field"><label for="xfPrice">'+(xf.kind==='auction'?'Стартова ціна, ₴':'Ціна, ₴')+'</label><input id="xfPrice" inputmode="numeric" value="'+esc(xf.price)+'"></div>'
+    +(xf.kind==='auction'?'<div class="field full"><label for="xfHours">Тривалість</label><select id="xfHours">'+[1,6,24].map(h=>'<option value="'+h+'"'+(String(xf.hours)===String(h)?' selected':'')+'>'+h+' год</option>').join('')+'</select></div>':'')+'</div>'
+    +'<p class="note">Номер буде <b>зареєстровано в онлайн-гаражі</b> і зникне з локального гаража; назад він не повертається. Реєстрація: <b>'+fmt(fee)+' ₴ онлайн-монет</b> ('+cf.import_fee_pct+'% від оцінки '+fmt(p.v)+' ₴). Комісія при продажу '+cf.fee_pct+'%. Не більше '+cf.import_per_day+' переносів на добу, лише номери до «'+TIERS[cf.import_max_tier].n+'» включно. Твій онлайн-баланс: '+fmt(ox.me.balance)+' ₴.</p>'
+    +'<div class="btns two"><button class="btn" type="button" data-act="xcancel">Скасувати</button><button class="btn pri" type="button" data-act="xgo"'+(ox.me.balance<fee?' disabled':'')+'>Підтвердити</button></div></section>';
+}
+async function xGo(){
+  if(!xf||!oxOk()||outBusy)return;
+  const p=S.garage.find(x=>x.id===xf.id);
+  if(!p||!canXport(p)){xf=null;render();return}
+  const price=parseInt(xf.price,10);
+  if(!(price>=1)){toast('Вкажи ціну.');return}
+  if(ox.me.balance<xFee(p)){toast('Недостатньо онлайн-монет для реєстрації.');return}
+  const e={op:newOp(),plate:p,price,kind:xf.kind,hours:parseInt(xf.hours,10)||6,at:Date.now()};
+  releaseFrame(p);S.garage.splice(S.garage.indexOf(p),1);if(S.cur===p.id)S.cur=null;
+  S.xgone=(S.xgone||[]).concat(svCode(p)).slice(-500);   // пам'ять про вже перенесені номери: імпорт старого збереження їх не поверне
+  S.xout.push(e);xf=null;check();save();render();
+  await oxFlushOut();await oxRefresh();
+}
+async function oxFlushOut(){
+  if(outBusy||!oxOk()||!S.xout.length)return;
+  outBusy=true;
+  try{
+    for(const e of S.xout.slice()){
+      const p=e.plate;let r;
+      try{r=await oxCall('POST','import',{op:e.op,c:p.c,d:p.d,s:p.s,sp:p.sp||undefined})}
+      catch(err){
+        if(err.code==='net'||err.code==='server_error'||err.code==='unauthorized')break;   // unauthorized тут теж «невідомо»: попередня спроба могла вже виконатися на сервері, повертати номер у гараж не можна   // результат невідомий: лишаємо в черзі, повтор піде з тим самим op
+        if(err.code==='plate_exists'){   // такий код уже є онлайн: якщо його переніс цей самий акаунт (інший пристрій), локальну копію прибираємо, а не повертаємо
+          const rg=await svRegistry();
+          if(rg.state==='fail')break;
+          if(rg.state==='ok'&&rg.codes.includes(svCode(p))){S.xout=S.xout.filter(x=>x!==e);save();toast('Цей номер уже зареєстровано онлайн раніше (з іншого пристрою). Локальну копію видалено.');continue}
+        }
+        S.xout=S.xout.filter(x=>x!==e);S.garage.unshift(p);{const gi=(S.xgone||[]).lastIndexOf(svCode(p));if(gi>=0)S.xgone.splice(gi,1)}save();   // сервер точно відмовив: номер повертається в гараж
+        toast('Перенесення не виконано: '+oxMsg(err)+' Номер повернуто в гараж.');continue;
+      }
+      S.xout=S.xout.filter(x=>x!==e);save();
+      toast('Зареєстровано онлайн: '+p.c+' '+p.d+' '+p.s+(r.replay?'':' · −'+fmt(r.fee)+' ₴'),true);
+      try{await oxCall('POST','list',{plate_id:r.plate.id,kind:e.kind,price:e.price,hours:e.kind==='auction'?e.hours:undefined});toast('Лот виставлено.',true)}
+      catch(err){if(err.code!=='already_listed')toast('Номер в онлайн-гаражі, але лот не виставлено: '+oxMsg(err))}
+    }
+  }finally{outBusy=false}
+}
+
 function initCloud(){
   if(ox.st==='off'){paintWallet();return}
   oxRefresh();
 }
 const mkProcess=()=>{};
 setInterval(()=>{if(oxOk()&&!document.hidden)oxRefresh()},20000);
+/* ---------- ЗБЕРЕЖЕННЯ ЛОКАЛЬНОЇ ГРИ: експорт, імпорт, резервні копії, відновлення ----------
+   Працює ЛИШЕ з локальною грою. Онлайн-стан (S.ox, S.xout, S.xgone) у файл не потрапляє й імпортом/відновленням не змінюється.
+   Жоден крок імпорту/відновлення не робить запитів до сервера: онлайн-баланс, онлайн-гараж і рейтинг не зачіпаються. */
+const SV_APP='autonomer-ua',SV_KIND='local-save',SV_FMT=1,SV_BK='avtonomer-ua-backups',SV_BK_MAX=5,SV_MAX=1500000;
+const SV_NUM={coins:[0,1e13],gen:[0,1e8],sold:[0,1e8],custom:[0,1e8],best:[-1,5],maxCoins:[0,1e13],next:[1,1e9],f7:[0,1e8],fb:[0,1e8],bank:[0,1e13],fat:[0,4e12],xp:[0,1e10],boost:[0,4e12],taxp:[0,1e13],qd:[0,1e8],wd:[0,1e8],fcol:[0,1e13],st:[0,1e8]};
+const SV_BOOL=['auto','agen','apay'];
+const sv={imp:null,msg:'',paste:false,restore:null,lb:null,pub:false,busy:false};
+if(!Array.isArray(S.xgone))S.xgone=[];
+const svCode=p=>p.c+p.d+p.s;
+
+function svHash(str){   // cyrb53: виявляє пошкодження файлу (це не криптографічний захист)
+  let h1=0xdeadbeef,h2=0x41c6ce57;
+  for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(16);
+}
+const svIsObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+const svInt=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
+const svBadKey=k=>k==='__proto__'||k==='constructor'||k==='prototype';
+class SvErr extends Error{}
+const svFail=m=>{throw new SvErr(m)};
+
+function svPlate(p,i){
+  const w='Номер №'+(i+1)+' у гаражі пошкоджено';
+  if(!svIsObj(p))svFail(w+'.');
+  if(!svInt(p.id,1,1e9))svFail(w+' (id).');
+  if(typeof p.c!=='string'||!/^[A-Z]{2}$/.test(p.c)||typeof p.s!=='string'||!/^[A-Z]{2}$/.test(p.s)||typeof p.d!=='string'||!/^\d{4}$/.test(p.d))svFail(w+' (код номера).');
+  if(!svInt(p.t,0,5))svFail(w+' (рідкість).');
+  if(!svInt(p.r,0,REGIONS.length-1))svFail(w+' (регіон).');
+  if(p.tg===undefined)p={...p,tg:[]};   // старі версії могли не писати особливості
+  if(!Array.isArray(p.tg)||p.tg.length>12||p.tg.some(x=>typeof x!=='string'||x.length>60))svFail(w+' (особливості).');
+  const o={id:p.id,c:p.c,d:p.d,s:p.s,t:p.t,r:p.r,tg:p.tg.slice()};
+  if(p.v!=null){if(!Number.isFinite(p.v)||p.v<0||p.v>1e12)svFail(w+' (вартість).');o.v=p.v}
+  for(const k of ['at','due']){if(p[k]!=null){if(!Number.isFinite(p[k])||p[k]<0||p[k]>4e12)svFail(w+' ('+k+').');o[k]=p[k]}}
+  if(p.off!=null){if(!(p.off===0||p.off===1||p.off===true||p.off===false))svFail(w+' (off).');o.off=p.off}
+  if(p.own!=null){if(!(p.own===0||p.own===1||p.own===true||p.own===false))svFail(w+' (own).');o.own=p.own}
+  if(p.sp!=null){if(typeof p.sp!=='string'||!SP[p.sp])svFail(w+' (службовий номер).');o.sp=p.sp}
+  if(p.fr!=null){if(!svInt(p.fr,-1,100))svFail(w+' (fr).');o.fr=p.fr}
+  return o;
+}
+function svQuest(Q,name){
+  if(Q==null)return null;
+  if(!svIsObj(Q)||!Array.isArray(Q.list)||Q.list.length>12)svFail('Поле «'+name+'» пошкоджено.');
+  for(const q of Q.list){if(!svIsObj(q)||!Number.isFinite(q.p)||!Number.isFinite(q.g)||q.p<0||q.g<0||q.p>1e12||q.g>1e12)svFail('Поле «'+name+'» пошкоджено.')}
+  return JSON.parse(JSON.stringify(Q));
+}
+/* Перевірка й очищення збереження: повертає новий об'єкт лише з відомих полів; будь-яка вада = відмова (SvErr). */
+function svCleanSave(raw){
+  if(!svIsObj(raw))svFail('Збереження має неправильну структуру.');
+  for(const k of Object.keys(raw))if(svBadKey(k))svFail('Заборонене поле у збереженні.');
+  const c={};
+  for(const [k,[lo,hi]] of Object.entries(SV_NUM)){
+    if(raw[k]===undefined)continue;
+    if(typeof raw[k]!=='number'||!Number.isFinite(raw[k])||raw[k]<lo||raw[k]>hi)svFail('Поле «'+k+'» має некоректне значення.');
+    c[k]=raw[k];
+  }
+  for(const k of SV_BOOL){if(raw[k]===undefined)continue;if(typeof raw[k]!=='boolean')svFail('Поле «'+k+'» має некоректне значення.');c[k]=raw[k]}
+  if(typeof c.coins!=='number')svFail('У збереженні немає поля «coins».');
+  if(!Array.isArray(raw.garage))svFail('У збереженні немає гаража.');
+  if(raw.garage.length>500)svFail('Гараж завеликий (понад 500 номерів).');
+  c.garage=raw.garage.map(svPlate);
+  if(new Set(c.garage.map(p=>p.id)).size!==c.garage.length)svFail('У гаражі повторюються id номерів.');
+  if(c.next!==undefined&&c.garage.some(p=>p.id>=c.next))c.next=Math.max(...c.garage.map(p=>p.id))+1;
+  if(raw.cur!==undefined&&raw.cur!==null){if(!svInt(raw.cur,1,1e9))svFail('Поле «cur» пошкоджено.');c.cur=c.garage.some(p=>p.id===raw.cur)?raw.cur:null}else c.cur=null;
+  if(raw.pend!=null)svFail('Збереження містить незавершену дію (pend).');
+  if(raw.regs!==undefined){if(!Array.isArray(raw.regs)||raw.regs.length>60||raw.regs.some(x=>!svInt(x,0,REGIONS.length-1)))svFail('Поле «regs» пошкоджено.');c.regs=raw.regs.slice()}
+  if(raw.tags!==undefined){if(!Array.isArray(raw.tags)||raw.tags.length>500||raw.tags.some(x=>typeof x!=='string'||x.length>60))svFail('Поле «tags» пошкоджено.');c.tags=raw.tags.slice()}
+  if(raw.sps!==undefined){if(!Array.isArray(raw.sps)||raw.sps.length>60||raw.sps.some(x=>typeof x!=='string'||!SP[x]))svFail('Поле «sps» пошкоджено.');c.sps=raw.sps.slice()}
+  if(raw.cnt!==undefined){if(!Array.isArray(raw.cnt)||raw.cnt.length!==6||raw.cnt.some(x=>!svInt(x,0,1e8)))svFail('Поле «cnt» пошкоджено.');c.cnt=raw.cnt.slice()}
+  const mapObj=(name,o,vf)=>{
+    if(!svIsObj(o))svFail('Поле «'+name+'» пошкоджено.');
+    const r={};for(const [k,v] of Object.entries(o)){if(svBadKey(k)||!/^[A-Za-z0-9_]{1,40}$/.test(k)||!vf(v))svFail('Поле «'+name+'» пошкоджено.');r[k]=v}return r;
+  };
+  if(raw.ach!==undefined)c.ach=mapObj('ach',raw.ach,v=>v===1||v===true);
+  if(raw.up!==undefined)c.up=mapObj('up',raw.up,v=>svInt(v,0,50));
+  if(raw.frames!==undefined)c.frames=mapObj('frames',raw.frames,v=>svInt(v,0,1e6));
+  if(raw.mk!==undefined){if(!svIsObj(raw.mk)||!svInt(raw.mk.sold,0,1e8)||!svInt(raw.mk.bought,0,1e8))svFail('Поле «mk» пошкоджено.');c.mk={sold:raw.mk.sold,bought:raw.mk.bought}}
+  if(raw.slots!==undefined){
+    if(!Array.isArray(raw.slots)||raw.slots.length!==3)svFail('Поле «slots» пошкоджено.');
+    const ids=new Set(c.garage.map(p=>p.id));
+    c.slots=raw.slots.map(s=>{
+      if(!svIsObj(s)||!svInt(s.f,-1,100)||!(s.pid===null||s.pid===undefined||svInt(s.pid,1,1e9)))svFail('Поле «slots» пошкоджено.');
+      return {f:s.f,pid:(s.pid&&ids.has(s.pid))?s.pid:null};
+    });
+  }
+  if(raw.genCode!==undefined){if(typeof raw.genCode!=='string'||(raw.genCode&&regOfCode(raw.genCode)<0))svFail('Поле «genCode» пошкоджено.');c.genCode=raw.genCode}
+  if(raw.q!==undefined)c.q=svQuest(raw.q,'q');
+  if(raw.wq!==undefined)c.wq=svQuest(raw.wq,'wq');
+  return c;
+}
+/* Знімок поточної ЛОКАЛЬНОЇ гри (без онлайн-стану). */
+function svLocalCopy(){const c=JSON.parse(JSON.stringify(S));delete c.ox;delete c.xout;delete c.xgone;return c}
+function svInfo(c){
+  const val=c.garage.reduce((s,p)=>s+(p.v||0),0);
+  return {lvl:lvlOf(c.xp||0),coins:Math.floor(c.coins),garage:c.garage.length,gen:c.gen||0,ach:Object.keys(c.ach||{}).length,cap:Math.floor(c.coins+val)};
+}
+const svDate=ts=>{try{return new Date(ts).toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'})}catch(e){return String(ts)}};
+
+/* --- експорт --- */
+function svEnvelopeOf(save,ts){
+  const json=JSON.stringify(save);
+  return JSON.stringify({app:SV_APP,kind:SV_KIND,fmt:SV_FMT,exported:ts||Date.now(),info:svInfo(save),save,chk:svHash(json)});
+}
+const svEnvelope=()=>svEnvelopeOf(svLocalCopy());
+const svStamp=ts=>{const d=new Date(ts),p2=n=>String(n).padStart(2,'0');return d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'-'+p2(d.getHours())+p2(d.getMinutes())};
+function svDownload(text,name,okMsg){
+  try{
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;
+    document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+    sv.msg=okMsg(name);
+  }catch(e){sv.msg='Не вдалося створити файл. Скористайся кнопкою «Копіювати код».'}
+  render();
+}
+async function svCopyText(text,okMsg){
+  try{await navigator.clipboard.writeText(text);sv.msg=okMsg+' ('+Math.ceil(text.length/1024)+' КБ). Збережи його в надійному місці.'}
+  catch(e){const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();let okc=false;try{okc=document.execCommand('copy')}catch(x){}t.remove();sv.msg=okc?okMsg+'.':'Не вдалося скопіювати. Скористайся кнопкою експорту файлом.'}
+  render();
+}
+function svExport(){svDownload(svEnvelope(),'autonomer-ua-save-'+svStamp(Date.now())+'.json',n=>'Збереження експортовано: '+n+(S.xout.length?'. Номери в черзі перенесення онлайн ('+S.xout.length+') у файл не входять.':'.'))}
+function svCopy(){return svCopyText(svEnvelope(),'Код збереження скопійовано')}
+/* Експорт резервної копії окремим файлом/кодом: копії лежать лише в цьому браузері й зникають після очищення даних сайту. */
+function svBackupEnvelope(i){
+  const b=svBackups()[i];if(!b)return null;
+  try{const clean=svCleanSave(svLocalCopyOf(JSON.parse(b.raw)));return {text:svEnvelopeOf(clean,b.at),at:b.at}}
+  catch(e){sv.msg='Резервну копію пошкоджено, експорт неможливий.';render();return null}
+}
+function svBkExport(i){const x=svBackupEnvelope(i);if(x)svDownload(x.text,'autonomer-ua-backup-'+svStamp(x.at)+'.json',n=>'Резервну копію експортовано: '+n+'. Її можна імпортувати як звичайне збереження.')}
+function svBkCopy(i){const x=svBackupEnvelope(i);if(x)return svCopyText(x.text,'Код резервної копії скопійовано')}
+
+/* --- перевірка імпортованого тексту --- */
+function svParse(text){
+  if(typeof text!=='string'||!text.trim())svFail('Файл порожній.');
+  if(text.length>SV_MAX)svFail('Файл завеликий для збереження гри.');
+  let env;try{env=JSON.parse(text)}catch(e){svFail('Файл пошкоджено: це не коректний JSON.')}
+  if(svIsObj(env)&&env.app===undefined&&env.coins!==undefined&&Array.isArray(env.garage))svFail('Це «сирий» дамп localStorage, а не файл експорту. Створи файл кнопкою «Експорт збереження» у грі.');
+  if(!svIsObj(env)||env.app!==SV_APP||env.kind!==SV_KIND)svFail('Це не файл збереження «Автономер UA».');
+  if(!svInt(env.fmt,1,1e6))svFail('У файлі немає версії формату.');
+  if(env.fmt>SV_FMT)svFail('Файл створено новішою версією гри (формат '+env.fmt+'). Онови гру.');
+  if(!svIsObj(env.save))svFail('У файлі немає збереження.');
+  if(typeof env.chk!=='string'||env.chk!==svHash(JSON.stringify(env.save)))svFail('Файл пошкоджено: контрольна сума не збігається.');
+  const clean=svCleanSave(env.save);
+  return {clean,info:svInfo(clean),exported:Number(env.exported)||0,dropped:0,reg:'?'};
+}
+/* Реєстр переносів: які номери цей акаунт уже переніс онлайн (також з іншого пристрою). Лише читання. */
+async function svRegistry(){
+  if(!oxInit())return {state:'off'};
+  try{const j=await oxCall('GET','imported');return {state:'ok',codes:(Array.isArray(j.codes)?j.codes:[]).filter(x=>typeof x==='string'&&/^[A-Z]{2}\d{4}[A-Z]{2}$/.test(x))}}
+  catch(e){return {state:'fail'}}
+}
+function svRemember(codes){
+  const set=new Set(S.xgone||[]);let ch=false;for(const c of codes)if(!set.has(c)){set.add(c);ch=true}
+  if(ch){S.xgone=[...set].slice(-1000);save()}
+}
+const svGoneSet=()=>new Set([...(S.xgone||[]),...S.xout.map(e=>svCode(e.plate))]);
+async function svPrepare(p){
+  const rg=await svRegistry();p.reg=rg.state;
+  if(rg.state==='ok')svRemember(rg.codes);
+  const gone=svGoneSet();p.dropped=p.clean.garage.filter(x=>gone.has(svCode(x))).length;
+  return p;
+}
+async function svReadFile(file){
+  sv.msg='';sv.imp=null;
+  if(!file)return;
+  if(file.size>SV_MAX){sv.msg='Файл завеликий для збереження гри.';render();return}
+  try{sv.imp=await svPrepare(svParse(await file.text()))}catch(e){sv.msg=e instanceof SvErr?'Імпорт відхилено. '+e.message:'Імпорт відхилено: не вдалося прочитати файл.'}
+  render();
+}
+function svCheckPaste(){
+  const el=$('#svText');sv.msg='';sv.imp=null;
+  svParse2(el?el.value:'');
+}
+async function svParse2(text){
+  try{sv.imp=await svPrepare(svParse(text));sv.paste=false}catch(e){sv.msg=e instanceof SvErr?'Імпорт відхилено. '+e.message:'Імпорт відхилено.'}
+  render();
+}
+
+/* --- резервні копії (localStorage, повний знімок, до 5 штук) --- */
+function svBackups(){try{const a=JSON.parse(localStorage.getItem(SV_BK));return Array.isArray(a)?a.filter(b=>b&&typeof b.raw==='string'&&Number.isFinite(b.at)):[]}catch(e){return []}}
+function svBackup(reason){
+  try{
+    const list=svBackups(),raw=JSON.stringify(S);
+    list.unshift({at:Date.now(),reason,raw,sum:svInfo(svLocalCopyOf(S))});
+    localStorage.setItem(SV_BK,JSON.stringify(list.slice(0,SV_BK_MAX)));
+    return true;
+  }catch(e){return false}
+}
+function svLocalCopyOf(o){const c=JSON.parse(JSON.stringify(o));delete c.ox;delete c.xout;delete c.xgone;if(!Array.isArray(c.garage))c.garage=[];return c}
+
+/* --- застосування: лише локальна гра; онлайн-стан зберігається як є --- */
+function svApply(clean){
+  const gone=new Set([...(S.xgone||[]),...S.xout.map(e=>svCode(e.plate))]);
+  const before=clean.garage.length;
+  clean.garage=clean.garage.filter(p=>!gone.has(svCode(p)));   // номер, уже перенесений онлайн, не має з'явитися в локальному гаражі вдруге
+  const ids=new Set(clean.garage.map(p=>p.id));
+  if(clean.slots)clean.slots=clean.slots.map(s=>({f:s.f,pid:ids.has(s.pid)?s.pid:null}));
+  if(clean.cur!=null&&!ids.has(clean.cur))clean.cur=null;
+  const keep={ox:S.ox,xout:S.xout,xgone:S.xgone};
+  for(const k of Object.keys(S))delete S[k];
+  Object.assign(S,clean,keep);
+  save();
+  return before-clean.garage.length;
+}
+function svFinish(text,dropped){
+  sv.imp=null;sv.restore=null;sv.msg=text+(dropped?' З гаража прибрано '+dropped+' номер(ів), які вже перенесено онлайн.':'');
+  toast(text,true);
+  setTimeout(()=>{try{location.reload()}catch(e){render()}},400);   // перезапуск: гра заново нормалізує збереження
+}
+async function svFreshRegistry(){
+  const rg=await svRegistry();
+  if(rg.state==='fail')return false;
+  if(rg.state==='ok')svRemember(rg.codes);
+  return true;
+}
+const SV_NOREG='Не вдалося звірити з онлайн-реєстром переносів (немає зв\'язку із сервером). Нічого не змінено. Спробуй, коли з\'явиться інтернет.';
+async function svImportGo(){
+  if(!sv.imp||sv.busy)return;
+  sv.busy=true;render();
+  try{
+    if(!(await svFreshRegistry())){sv.busy=false;sv.msg=SV_NOREG;render();return}
+    if(!svBackup('before-import')){sv.msg='Імпорт скасовано: не вдалося створити резервну копію поточного збереження (немає місця?). Нічого не змінено.';sv.busy=false;render();return}
+    const clean=sv.imp.clean,dropped=svApply(clean);
+    sv.busy=false;svFinish('Збереження імпортовано. Попередній стан — у резервній копії.',dropped);
+  }catch(e){sv.busy=false;sv.msg='Імпорт не вдався: '+(e&&e.message||'помилка')+'. Відновіть стан із резервної копії.';render()}
+}
+async function svRestoreGo(i){
+  const b=svBackups()[i];if(!b||sv.busy)return;
+  sv.busy=true;render();
+  try{
+    if(!(await svFreshRegistry())){sv.busy=false;sv.msg=SV_NOREG;render();return}
+    let obj;try{obj=JSON.parse(b.raw)}catch(e){svFail('Резервну копію пошкоджено.')}
+    const clean=svCleanSave(svLocalCopyOf(obj));
+    if(!svBackup('before-restore')){sv.msg='Відновлення скасовано: не вдалося зберегти поточний стан у резервну копію. Нічого не змінено.';sv.busy=false;render();return}
+    const dropped=svApply(clean);
+    sv.busy=false;svFinish('Збереження відновлено з резервної копії від '+svDate(b.at)+'.',dropped);
+  }catch(e){sv.busy=false;sv.msg='Відновлення відхилено. '+(e instanceof SvErr?e.message:'Помилка.');sv.restore=null;render()}
+}
+
+/* --- інтерфейс: Гараж → Збереження --- */
+const SV_REASON={'before-import':'перед імпортом','before-restore':'перед відновленням'};
+function svCmpRow(label,a,b){return '<tr><td>'+label+'</td><td>'+fmt(a)+'</td><td>'+(b==null?'—':fmt(b))+'</td></tr>'}
+function viewSave(){
+  const cur=svInfo(svLocalCopy());
+  let h='<div><h2>Збереження гри</h2><p class="hint" style="margin-top:4px">Файл містить лише локальну гру: гараж, локальні монети, прокачку, завдання, досягнення. Онлайн-баланс, онлайн-гараж і рейтинг у файл не входять і імпортом не змінюються.</p></div>';
+  if(sv.msg)h+='<p class="alert" role="status">'+esc(sv.msg)+'</p>';
+  if(sv.imp){
+    const i=sv.imp.info;
+    h+='<section class="panel" style="display:grid;gap:10px" id="svPreview"><p class="h" style="margin:0">Підтвердь імпорт</p>'
+      +'<p class="note">Файл створено: <b>'+(sv.imp.exported?svDate(sv.imp.exported):'невідомо')+'</b>. Перевірку структури й контрольної суми пройдено.</p>'
+      +'<table class="svt"><thead><tr><th></th><th>Зараз</th><th>З файлу</th></tr></thead><tbody>'
+      +svCmpRow('Рівень',cur.lvl,i.lvl)+svCmpRow('Локальні монети, ₴',cur.coins,i.coins)+svCmpRow('Номерів у гаражі',cur.garage,i.garage)+svCmpRow('Згенеровано',cur.gen,i.gen)+svCmpRow('Досягнень',cur.ach,i.ach)+svCmpRow('Локальний капітал, ₴',cur.cap,i.cap)+'</tbody></table>'
+      +(sv.imp.dropped?'<p class="note"><b>'+sv.imp.dropped+'</b> номер(ів) з файлу вже перенесено онлайн — вони не потраплять у локальний гараж.</p>':'')
+      +(sv.imp.reg==='ok'?'<p class="note">Звірено з онлайн-реєстром переносів вашого акаунта.</p>':sv.imp.reg==='off'?'<p class="note">Онлайн-акаунт не підключено (гра відкрита поза Telegram): звірку з онлайн-реєстром не виконано.</p>':sv.imp.reg==='fail'?'<p class="alert">Не вдалося звірити з онлайн-реєстром переносів. Імпорт можливий лише зі зв\'язком із сервером.</p>':'')
+      +'<p class="note">Поточне локальне збереження буде автоматично збережено в резервну копію. Онлайн-дані не зміняться.</p>'
+      +'<div class="btns two"><button class="btn" type="button" data-act="svImpCancel">Скасувати</button><button class="btn pri" type="button" data-act="svImpGo"'+((sv.busy||sv.imp.reg==='fail')?' disabled':'')+'>Імпортувати</button></div></section>';
+  }
+  h+='<section class="panel" style="display:grid;gap:10px"><p class="h" style="margin:0">Експорт і імпорт</p>'
+    +'<div class="btns two"><button class="btn pri" type="button" data-act="svExport">Експорт збереження</button><button class="btn" type="button" data-act="svCopy">Копіювати код</button></div>'
+    +'<div class="btns two"><button class="btn" type="button" data-act="svPick">Імпорт збереження</button><button class="btn" type="button" data-act="svPaste">Вставити код</button></div>'
+    +'<input id="svFile" type="file" accept=".json,application/json" hidden>'
+    +(sv.paste?'<div class="field full"><label for="svText">Код збереження</label><textarea id="svText" rows="5" spellcheck="false" style="width:100%"></textarea></div><button class="btn sm" type="button" data-act="svCheck">Перевірити</button>':'')
+    +'<p class="note">Перед імпортом файл перевіряється (структура, типи, межі, контрольна сума); пошкоджені файли відхиляються без змін.'+(S.xout.length?' У черзі перенесення онлайн: '+S.xout.length+' — вони у файл не входять.':'')+'</p></section>';
+  const bk=svBackups();
+  h+='<section class="panel" style="display:grid;gap:8px"><p class="h" style="margin:0">Резервні копії ('+bk.length+'/'+SV_BK_MAX+')</p>'
+    +(bk.length?bk.map((b,i)=>{
+      const s=b.sum||{},isR=sv.restore===i;
+      return '<div class="bk"><span><b>'+svDate(b.at)+'</b> · '+(SV_REASON[b.reason]||esc(b.reason))+'<br><span class="note">рівень '+fmt(s.lvl||0)+' · '+fmt(s.coins||0)+' ₴ · номерів '+fmt(s.garage||0)+'</span></span>'
+        +'<span class="btns two"><button class="btn sm" type="button" data-act="svBkExport" data-i="'+i+'">Файл</button><button class="btn sm" type="button" data-act="svBkCopy" data-i="'+i+'">Код</button></span>'
+        +(isR?'<span class="btns two"><button class="btn sm" type="button" data-act="svRestoreCancel">Скасувати</button><button class="btn sm pri" type="button" data-act="svRestoreGo" data-i="'+i+'"'+(sv.busy?' disabled':'')+'>Підтвердити</button></span>'
+          :'<button class="btn sm" type="button" data-act="svRestore" data-i="'+i+'">Відновити</button>')+'</div>'
+        +(isR?'<p class="note">Відновлення замінить локальну гру на стан із копії. Поточний стан перед цим теж збережеться в копію. Онлайн-дані не зміняться.</p>':'');
+    }).join(''):'<p class="note">Резервних копій поки немає. Копія створюється автоматично перед кожним імпортом і відновленням.</p>')
+    +'<p class="note">Копії лежать лише в цьому браузері й зникнуть після очищення даних сайту. Збережи потрібну копію файлом («Файл») або кодом («Код»): її можна імпортувати як звичайне збереження.</p>'
+    +'</section>';
+  return h;
+}
+
+/* --- Локальна гра (не перевірено): окремий блок у рейтингу --- */
+function hasLocalGame(){return S.gen>0||S.garage.length>0||S.sold>0||(S.custom||0)>0||S.xp>0||S.xout.length>0||S.maxCoins>60}
+function svLocalStats(){
+  const cl=(v,lo,hi)=>Math.max(lo,Math.min(hi,Math.floor(Number.isFinite(v)?v:0)));
+  const fi=(S.frames?Object.values(S.frames).reduce((a,b)=>a+(b|0),0):0)+(S.slots||[]).filter(s=>s&&s.f>=0).length;
+  return {lvl:cl(lvlOf(S.xp),1,1000),ach:cl(Object.keys(S.ach||{}).length,0,500),gen:cl(S.gen,0,1e8),sold:cl(S.sold,0,1e8),regs:cl(S.regs.length,0,27),best:cl(S.best,-1,5),
+    bv:cl(S.garage.reduce((m,p)=>Math.max(m,p.v||0),0),0,1e12),cap:cl(score(),0,1e13),plates:cl(S.garage.length,0,1e5),fi:cl(fi,0,1e6)};
+}
+const SVL=[['lvl','Рівень',''],['cap','Капітал',' ₴'],['gen','Згенеровано',''],['sold','Продано',''],['ach','Досягнень',''],['regs','Регіонів',''],['plates','Номерів',''],['bv','Найцінніший',' ₴']];
+function svStatsKv(s){return '<div class="kvs">'+SVL.filter(x=>s[x[0]]!=null).map(x=>'<div><span>'+x[1]+'</span><b>'+fmt(s[x[0]])+x[2]+'</b></div>').join('')+'</div>'}
+function viewLocalBlock(){
+  let h='<section class="panel" id="localBlock" style="display:grid;gap:10px"><p class="h" style="margin:0">Локальна гра (не перевірено)</p>'
+    +'<p class="note">Це статистика вашої локальної гри. Сервер її не перевіряє, вона не входить в офіційний онлайн-рейтинг і не впливає на онлайн-економіку.</p>';
+  if(!hasLocalGame()){
+    h+='<p class="note" id="localNone">Збереження локальної гри не знайдено, тому статистики немає. Зіграй у локальній грі або імпортуй збереження: Гараж → Збереження.</p>';
+  }else{
+    h+=svStatsKv(svLocalStats());
+    if(oxOk())h+='<div class="btns two"><button class="btn sm" type="button" data-act="svPublish"'+(busyKey('svpub')?' disabled':'')+'>'+(sv.pub?'Оновити публікацію':'Показати мою локальну статистику')+'</button>'+(sv.pub?'<button class="btn sm" type="button" data-act="svUnpublish">Прибрати</button>':'')+'</div>'
+      +'<p class="note">Публікація — лише за твоєю кнопкою; імпорт збереження нічого на сервер не надсилає.</p>';
+  }
+  if(oxOk()){
+    h+='<div class="fchips">'+['cap','lvl','gen','ach'].map(k=>'<button class="f" type="button" data-act="lbLoad" data-k="'+k+'" aria-pressed="'+(sv.lb&&sv.lb.cat===k)+'">'+(SVL.find(x=>x[0]===k)||[k,k])[1]+'</button>').join('')+'</div>';
+    if(sv.lb)h+=sv.lb.rows.length?'<div id="localList">'+sv.lb.rows.map(r=>'<div class="rkw"><div class="rk" style="cursor:default"><span class="n">'+r.rank+'</span><span class="who"><b>'+esc(r.name)+'</b><span>'+SVL.filter(x=>r.stats[x[0]]!=null).slice(0,4).map(x=>x[1]+' '+fmt(r.stats[x[0]])).join(' · ')+'</span></span></div></div>').join('')+'</div>'
+      :'<p class="note">Поки що ніхто не опублікував локальну статистику.</p>';
+  }
+  return h+'</section>';
+}
+function svLocalOf(j){return j&&j.local&&j.local.stats?'<div class="pstat" style="margin-top:8px"><p class="h">Локальна гра (не перевірено)</p>'+svStatsKv(j.local.stats)+'</div>':''}
+
+async function svPublish(){
+  if(!hasLocalGame()||ox.pend.svpub)return;
+  ox.pend.svpub=1;render();
+  try{await oxCall('POST','profile/local',{stats:svLocalStats(),public:true});sv.pub=true;toast('Локальну статистику опубліковано (не перевірено).',true);if(sv.lb)await svLoadBoard(sv.lb.cat)}
+  catch(e){toast(e.code==='too_fast'?'Зачекай кілька секунд.':oxMsg(e))}
+  ox.pend.svpub=0;render();
+}
+async function svUnpublish(){
+  try{await oxCall('POST','profile/local/clear',{});sv.pub=false;toast('Публікацію прибрано.');if(sv.lb)await svLoadBoard(sv.lb.cat)}catch(e){toast(oxMsg(e))}
+  render();
+}
+async function svLoadBoard(cat){try{sv.lb=await oxCall('GET','localboard?cat='+encodeURIComponent(cat))}catch(e){toast(oxMsg(e))}}
+async function svSyncPubFlag(){try{const j=await oxCall('GET','profile');sv.pub=!!(j.local&&j.local.public)}catch(e){}}
+
+/* --- події (окремі від основного обробника) --- */
+document.addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;
+  const a=b.dataset.act;if(!/^(sv|lb)/.test(a))return;
+  if(a==='svExport')svExport();
+  else if(a==='svCopy')svCopy();
+  else if(a==='svPick'){const f=$('#svFile');if(f){f.value='';f.click()}}
+  else if(a==='svPaste'){sv.paste=!sv.paste;sv.imp=null;sv.msg='';render()}
+  else if(a==='svCheck')svCheckPaste();
+  else if(a==='svImpCancel'){sv.imp=null;sv.msg='Імпорт скасовано. Нічого не змінено.';render()}
+  else if(a==='svImpGo')svImportGo();
+  else if(a==='svRestore'){sv.restore=+b.dataset.i;sv.msg='';render()}
+  else if(a==='svRestoreCancel'){sv.restore=null;render()}
+  else if(a==='svRestoreGo')svRestoreGo(+b.dataset.i);
+  else if(a==='svBkExport')svBkExport(+b.dataset.i);
+  else if(a==='svBkCopy')svBkCopy(+b.dataset.i);
+  else if(a==='svPublish')svPublish();
+  else if(a==='svUnpublish')svUnpublish();
+  else if(a==='lbLoad')svLoadBoard(b.dataset.k).then(render);
+});
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='svFile'&&e.target.files)svReadFile(e.target.files[0])});
 
 /* ---------- shell ---------- */
 const VIEWS={gen:viewGen,garage:viewGarage,up:viewUp,quest:viewQuest,market:viewMarket,rank:viewRank};
@@ -1159,7 +1609,7 @@ function tickBtn(){
   if(busy){b.disabled=true;b.textContent='Генерую…';return}
   if(S.garage.length>=cap()){b.disabled=true;b.textContent='Гараж повний '+S.garage.length+'/'+cap();return}
   if(left>0){b.disabled=true;b.textContent='Зачекай '+(left/1000).toFixed(1)+' с';cdTimer=setTimeout(tickBtn,100)}
-  else{b.disabled=false;b.textContent='Згенерувати номер'}
+  else{const f=genPrice();b.disabled=f>S.coins;b.textContent='Згенерувати — '+fmt(f)+' ₴'}
 }
 function render(){
   $('#coins').textContent=fmt(S.coins);hdr();paintWallet();
@@ -1177,19 +1627,27 @@ function arm(btn,label,fn){
 
 function generate(silent){
   if(!canGen())return;
+  let code,fee;
+  if(silent){   // авто-генерація: лише безкоштовні коди, несподіваних витрат немає
+    for(let k=0;k<60;k++){code=rollCode();if(priceOfCode(PRICES_LOCAL,code,false)===0)break}
+    fee=priceOfCode(PRICES_LOCAL,code,false);if(fee>0)return;
+  }else{code=genCode();fee=genPrice()}
+  if(fee>S.coins){toast('Не вистачає '+fmt(fee)+' ₴ на генерацію в цьому регіоні.');return}
   busy=true;tmp=null;tickBtn();
-  const host=$('#host'),final=makePlate();
+  const host=$('#host'),final=makePlate(null,code);
   const reduce=silent||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   let n=0;const total=reduce?0:11;
   function step(){
     if(n++<total){
       if(host&&host.isConnected)host.innerHTML=plateHTML(pick(REGIONS[ri(REGIONS.length)].c),rdg(4),rs(),0,'roll');
       setTimeout(step,55);
-    }else commit(final);
+    }else commit(final,fee);
   }
   step();
 }
-function commit(p){
+function commit(p,fee){
+  genRoll=null;
+  if(fee)S.coins=Math.max(0,S.coins-fee);   // гроші списуються лише коли номер створено
   S.gen++;qAdd('gen',1);S.cnt[p.t]++;addXp(1+[0,2,8,30,100,400][p.t]);if(p.t>=3)qAdd('epic',1);
   if(p.t>=1)qAdd('unc',1);
   if(p.t>=2)qAdd('rare',1);
@@ -1297,6 +1755,12 @@ document.addEventListener('click',e=>{
   else if(a==='cat'){ox.cat=b.dataset.k;selP=null;render();oxRefresh()}
   else if(a==='pl')openPlayer(b.dataset.id);
   else if(a==='mint')oxMint();
+  else if(a==='genreroll'){genRoll=null;render()}
+  else if(a==='oxreroll')oxReroll();
+  else if(a==='xopen')xOpen(+b.dataset.id);
+  else if(a==='xcancel'){xf=null;render()}
+  else if(a==='xgo')arm(b,'Точно перенести онлайн?',()=>xGo());
+  else if(a==='xretry')oxFlushOut().then(oxRefresh);
   else if(a==='claimall')oxClaim();
   else if(a==='claimone')oxClaim(+b.dataset.id);
   else if(a==='mkf'){mkF=b.dataset.k;render()}
@@ -1307,7 +1771,11 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const id=e.target.id;
-  if(id==='crRegion'){cr.r=+e.target.value;cr.c=0;render()}
+  if(id==='genCode'){S.genCode=e.target.value;genRoll=null;save();render()}
+  else if(id==='oxCode'){oxPickCode(e.target.value)}
+  else if(id==='xfKind'){if(xf){xf.kind=e.target.value;render()}}
+  else if(id==='xfHours'){if(xf)xf.hours=e.target.value}
+  else if(id==='crRegion'){cr.r=+e.target.value;cr.c=0;render()}
   else if(id==='crCode'){cr.c=+e.target.value;updateCreate()}
   else if(id==='crA'){cr.a=e.target.value;updateCreate()}
   else if(id==='crB'){cr.b=e.target.value;updateCreate()}
@@ -1321,7 +1789,7 @@ document.addEventListener('input',e=>{
     const v=e.target.value.replace(/\D/g,'').slice(0,4);
     if(v!==e.target.value)e.target.value=v;
     cr.d=v;updateCreate();
-  }else if(id==='mfPrice'){
+  }else if(id==='xfPrice'){const v=e.target.value.replace(/\D/g,'').slice(0,10);if(v!==e.target.value)e.target.value=v;if(xf)xf.price=v}else if(id==='mfPrice'){
     const v=e.target.value.replace(/\D/g,'').slice(0,10);
     if(v!==e.target.value)e.target.value=v;
     mf.price=v;
